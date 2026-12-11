@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
-import { CATEGORIES, useBank } from '../bank';
+import { useMemo, useRef, useState } from 'react';
+import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
+import { MIN_THEME_TRACKS, THEMES, themeCount, type Theme } from '../themes';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
 import { TrackRow, usePreviewId } from '../components/TrackBits';
 import { describe, parseRequest, pickTracks, type Request } from '../generate';
 import { deleteTest, EMPTY_FILTERS, exportTests, importTests, lastSettings, listTests, newTest, saveTest, setTempShared } from '../storage';
-import type { BlindTest, Track } from '../types';
+import { MODE_LISTEN, type BlindTest, type Filters, type GameMode, type Track } from '../types';
 
 const EXAMPLES = [
   'Films et séries difficile',
@@ -54,6 +55,7 @@ export function LibraryPage() {
     <div className="app lib">
       <Nav active="tests" />
       <div className="page col">
+        <QuickStart tracks={bank?.tracks ?? []} />
         <Generator tracks={bank?.tracks ?? []} />
 
         <div className="row section-head">
@@ -89,6 +91,83 @@ export function LibraryPage() {
           })}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------- partie express + thèmes prêts à jouer ----------
+const EXPRESS_COUNTS = [10, 20, 30];
+const KEY_COUNT = 'buzzik.express.count';
+const KEY_MODE = 'buzzik.express.mode';
+
+function QuickStart({ tracks }: { tracks: Track[] }) {
+  const [count, setCount] = useState<number>(() => {
+    const n = Number(localStorage.getItem(KEY_COUNT));
+    return EXPRESS_COUNTS.includes(n) ? n : 20;
+  });
+  const [mode, setMode] = useState<GameMode>(() => (localStorage.getItem(KEY_MODE) === 'ecrit' ? 'ecrit' : 'buzzer'));
+  const pickCount = (n: number) => { setCount(n); localStorage.setItem(KEY_COUNT, String(n)); };
+  const pickMode = (m: GameMode) => { setMode(m); localStorage.setItem(KEY_MODE, m); };
+
+  const themes = useMemo(
+    () => THEMES.map((t) => ({ theme: t, n: themeCount(t, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
+    [tracks],
+  );
+
+  const settings = () => {
+    const s = lastSettings();
+    return s.mode === mode ? s : { ...s, mode, listenTime: MODE_LISTEN[mode] };
+  };
+  const launch = (name: string, filters: Filters, n: number, infinite = false) => {
+    const t = infinite
+      ? newTest({ name, infinite: filters, settings: settings() })
+      : newTest({ name, trackIds: pickTracks(tracks, filters, n).tracks.map((x) => x.id), settings: settings() });
+    if (!infinite && !t.trackIds.length) return;
+    setTempShared(t);
+    go(`/run/${t.id}`);
+  };
+  const express = () => launch('Partie express', {
+    categories: CATEGORY_LIST.filter((c) => c !== 'autre'), difficulties: [1, 2], keywords: [],
+  }, count);
+
+  return (
+    <>
+      <div className="card express glass">
+        <button className="btn btn-primary btn-huge express-go" disabled={!tracks.length} onClick={express}>
+          ⚡ Partie express <small>{count} musiques, on y va !</small>
+        </button>
+        <div className="express-opts">
+          <div className="seg" role="group" aria-label="Nombre de musiques">
+            {EXPRESS_COUNTS.map((n) => <button key={n} className={`seg-btn ${count === n ? 'on' : ''}`} onClick={() => pickCount(n)}>{n}</button>)}
+          </div>
+          <div className="seg" role="group" aria-label="Mode de jeu">
+            <button className={`seg-btn ${mode === 'buzzer' ? 'on' : ''}`} onClick={() => pickMode('buzzer')}>🔴 Buzzer</button>
+            <button className={`seg-btn ${mode === 'ecrit' ? 'on' : ''}`} onClick={() => pickMode('ecrit')}>⌨️ Écrit</button>
+          </div>
+        </div>
+      </div>
+
+      {themes.length > 0 && (
+        <div className="col">
+          <h2>🎯 Thèmes prêts à jouer</h2>
+          <div className="theme-grid">
+            {themes.map(({ theme, n }) => <ThemeCard key={theme.id} theme={theme} n={n} onPlay={() => launch(theme.name, theme.filters, theme.count ?? 20)} onEndless={() => launch(`${theme.name} (sans fin)`, theme.filters, 0, true)} />)}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ThemeCard({ theme, n, onPlay, onEndless }: { theme: Theme; n: number; onPlay: () => void; onEndless: () => void }) {
+  return (
+    <div className="theme-card" style={{ background: `linear-gradient(135deg, ${theme.colors[0]}, ${theme.colors[1]})` }}>
+      <button className="theme-main" onClick={onPlay} title={`Jouer ${theme.name}`}>
+        <span className="theme-emoji">{theme.emoji}</span>
+        <b>{theme.name}</b>
+        <small>{n} musique{n > 1 ? 's' : ''}</small>
+      </button>
+      <button className="theme-endless" onClick={onEndless} title="Partie sans fin sur ce thème">∞</button>
     </div>
   );
 }
