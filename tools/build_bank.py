@@ -1,0 +1,334 @@
+"""Fusionne les extraits.json de toutes les vidéos dans la banque du site (public/bank/).
+
+Usage : py -3 tools/build_bank.py [--dry]     (--dry : rapport seulement, rien n'est découpé ni écrit)
+
+- Doublons : une œuvre = un seul extrait, SAUF si le morceau est différent (« Cantina Band » ≠ « Thème principal »).
+  Un morceau vide ou générique (« thème principal », « générique », « main theme »…) compte comme le même morceau.
+- On garde l'extrait le plus fiable (confiance, puis durée d'écoute), on réunit les alias de tous les doublons.
+- Audio : de `debut` à `fin`, MP3 128 kb/s, petit fondu ; jaquette : image `image` recadrée (`cover_crop`).
+- Les extraits déjà dans la banque gardent leur identifiant (les blind tests enregistrés restent valables).
+- Corrections à la main : .tmp/work/corrections.json  { "<id>": { "title": "…", "difficulty": 2, … } , "<id>": null (= retirer) }
+- Rapport : .tmp/work/fusion.txt
+"""
+import json
+import re
+import subprocess
+import sys
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+
+from common import FFMPEG, ROOT, VIDEOS, WORK, fmt, load_json, slugify
+from similar import fingerprint, similarity
+
+BANK = ROOT / 'public' / 'bank'
+DRY = '--dry' in sys.argv
+CONF_RANK = {'sure': 0, 'probable': 1, 'incertain': 2}
+GENERIC = re.compile(r'^(le |la |l )?(theme|theme principal|main theme|main title|generique|generique de debut|generique de fin|musique|bande originale|ost|soundtrack|intro|titre|publicite)?$')
+GENERIC_START = re.compile(r'^(theme|generique|main theme|main title|publicite)\b')
+# Vidéos où les morceaux n'étaient pas écrits à l'écran : les sous-agents les ont devinés de mémoire -> on ne s'y fie pas
+UNTRUSTED_SONGS = {'blind-test-series-et-films-cultes-releve-le-defi-des-60-extr', 'blind-test-60-musiques-a-reconnaitre-en-8-secondes'}
+TRUSTED_ANYWAY = {'sweden'}  # lu sur la pochette (Minecraft)
+# Même morceau sous deux noms
+SAME_SONG = {'you ve got a friend in me': 'je suis ton ami'}
+# Œuvres où les extraits « sans nom de morceau » sont le thème principal, différent du morceau nommé
+# (ex. Star Wars : thème principal ≠ Cantina Band ; Mamma Mia : la chanson « Mamma Mia » ≠ « Slipping Through My Fingers »)
+UNNAMED_IS_OTHER = {'star wars', 'kill bill', 'shrek', 'mamma mia', 'la land', 'seigneur des anneaux', 'hunger games'}
+SAME_AUDIO = 0.6
+
+
+def norm(s: str | None) -> str:
+    s = unicodedata.normalize('NFD', (s or '').lower()).encode('ascii', 'ignore').decode()
+    s = re.sub(r'&', ' et ', s)
+    s = re.sub(r'[^a-z0-9]+', ' ', s).strip()
+    s = re.sub(r'^(le|la|les|l|un|une|the|a)\s+', '', s)
+    return s
+
+
+def theme_key(e) -> str:
+    m = norm(re.sub(r'\(.*?\)', '', e.get('morceau') or ''))
+    m = SAME_SONG.get(m, m)
+    if GENERIC.match(m) or GENERIC_START.match(m):
+        return ''
+    t = norm(e.get('titre'))
+    if t and len(t) >= 4 and t in m:  # « Thème de la Panthère rose », « James Bond Theme »
+        return ''
+    return m
+
+
+# Même œuvre rangée dans deux catégories selon la vidéo -> une seule catégorie (les homonymes Batman, One Piece, Sherlock Holmes restent séparés)
+SAME_CATEGORY = {'maya l abeille': 'dessin-anime', 'princesse mononoke': 'anime', 'panthere rose': 'film', 'shrek': 'dessin-anime',
+                 'mission impossible': 'film', 'mortal kombat': 'jeu-video', 'tetris': 'jeu-video'}
+
+
+def clean(e):
+    """Corrige ce qu'on sait des sorties des sous-agents"""
+    e['categorie'] = SAME_CATEGORY.get(norm(e.get('titre')), e['categorie'])
+    if e['_slug'] in UNTRUSTED_SONGS:
+        m = norm(e.get('morceau'))
+        if m and m not in TRUSTED_ANYWAY and not m.startswith('generique'):
+            e['morceau'] = ''
+        # « probable » ne portait que sur le morceau deviné : le titre, lui, était lu à l'écran
+        if e.get('confiance') == 'probable' and 'morceau' in (e.get('note') or '').lower():
+            e['confiance'] = 'sure'
+    return e
+
+
+# Titres courts qui ne doivent PAS absorber les titres plus longs (œuvres différentes, musiques différentes)
+NOT_SAME = {'mission', 'labyrinthe', 'rocky', 'blood', 'batman', 'dune', 'avengers', 'black panther', 'aventures de tintin',
+            'last of us', 'animal crossing', 'legend of zelda', 'dragon ball', 'experts', 'bronzes', 'lilo et stitch', 'god of war'}
+
+
+def same_work(a: str, b: str) -> bool:
+    """« Harry Potter » = « Harry Potter à l'école des sorciers » ; mais « Dragon Ball » ≠ « Dragon Ball Z », « Toy Story » ≠ « Toy Story 2 »"""
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    if short in NOT_SAME or len(short) < 4 or not long_.startswith(short + ' '):
+        return False
+    rest = long_[len(short) + 1:]
+    if len(rest) < 4:  # « Dragon Ball Z », « Toy Story 2 »
+        return False
+    if re.match(r'^([0-9]+|[ivx]+)\b', rest):  # « Rocky 2 », « Shrek III »
+        return False
+    return True
+
+
+def accept_song(song: str | None) -> bool:
+    m = norm(song)
+    return bool(m) and not GENERIC.match(m) and not re.match(r'^(opening|ending|op|ed|theme|generique)\b', m) and len(m) >= 3
+
+
+def load_all():
+    order = [slugify(p.stem) for p in sorted(VIDEOS.iterdir())]
+    items = []
+    for d in sorted(WORK.iterdir(), key=lambda p: order.index(p.name) if p.name in order else 999):
+        data = load_json(d / 'extraits.json')
+        if not data:
+            continue
+        info = load_json(d / 'info.json', {})
+        video = VIDEOS / info.get('file', data.get('video', ''))
+        for e in data.get('extraits', []):
+            items.append(clean({**e, '_slug': d.name, '_video': video, '_crop': data.get('cover_crop')}))
+    return items
+
+
+def main_title(group) -> str:
+    """Titre le plus fréquent du groupe (le plus court en cas d'égalité) : « Star Wars » plutôt que « Star Wars : L'Empire contre-attaque »"""
+    count = {}
+    for e in group:
+        count[norm(e['titre'])] = count.get(norm(e['titre']), 0) + 1
+    return min(count, key=lambda k: (-count[k], len(k)))
+
+
+def pick_best(group):
+    mt = main_title(group)
+    return sorted(group, key=lambda e: (CONF_RANK.get(e.get('confiance'), 3), norm(e['titre']) != mt, -(float(e['revelation']) - float(e['debut']))))[0]
+
+
+_loud = {}
+
+
+def silences(e) -> list[tuple[float, float]]:
+    """Blancs de plus d'1,5 s (< -60 dB) entre debut et fin, en secondes relatives au début de l'extrait"""
+    if e['_slug'] not in _loud:
+        _loud[e['_slug']] = load_json(WORK / e['_slug'] / 'loud.json', [])
+    db = _loud[e['_slug']]
+    a, b = float(e['debut']), float(e['fin'])
+    lo, hi = int(a * 4), int(b * 4)
+    q = [i < len(db) and (db[i] is None or db[i] < -60) for i in range(lo, hi + 1)]
+    for k in range(1, len(q) - 1):  # un « tic » de compte à rebours isolé au milieu d'un blanc compte comme du blanc
+        if not q[k] and q[k - 1] and q[k + 1]:
+            q[k] = True
+    out, start = [], None
+    for i in range(lo, hi + 1):
+        quiet = q[i - lo]
+        if quiet and start is None:
+            start = i
+        if (not quiet or i == int(b * 4)) and start is not None:
+            s0, s1 = start / 4 - a, i / 4 - a
+            if s1 - s0 >= 1.5 and s0 > 0.5 and s1 < b - a - 0.5:  # seulement les blancs au milieu
+                out.append((s0 + 0.25, s1 - 0.25))
+            start = None
+    return out
+
+
+def cut_audio(e, out: Path):
+    a, b = float(e['debut']), float(e['fin'])
+    dur = b - a
+    gaps = silences(e)
+    if gaps:  # on retire les blancs du milieu (ex. génériques de dessins animés : 8 s, 4 s de blanc, puis la suite)
+        keep, t0 = [], 0.0
+        for s0, s1 in gaps:
+            keep.append((t0, s0))
+            t0 = s1
+        keep.append((t0, dur))
+        parts = ''.join(f'[0:a]atrim={x:.2f}:{y:.2f},asetpts=PTS-STARTPTS[p{i}];' for i, (x, y) in enumerate(keep))
+        dur = sum(y - x for x, y in keep)
+        fc = parts + ''.join(f'[p{i}]' for i in range(len(keep))) + f'concat=n={len(keep)}:v=0:a=1,afade=t=in:d=0.15,afade=t=out:st={max(0, dur - 0.8):.2f}:d=0.8[o]'
+        subprocess.run([FFMPEG, '-v', 'error', '-y', '-ss', f'{a:.2f}', '-t', f'{b - a:.2f}', '-i', str(e['_video']), '-vn', '-filter_complex', fc,
+                        '-map', '[o]', '-ac', '2', '-ar', '44100', '-b:a', '128k', str(out)], check=True)
+        return
+    subprocess.run([FFMPEG, '-v', 'error', '-y', '-ss', f'{a:.2f}', '-t', f'{dur:.2f}', '-i', str(e['_video']), '-vn', '-ac', '2', '-ar', '44100',
+                    '-af', f'afade=t=in:d=0.15,afade=t=out:st={max(0, dur - 0.8):.2f}:d=0.8', '-b:a', '128k', str(out)], check=True)
+
+
+def make_cover(e, out: Path):
+    t = float(e.get('image') or (float(e['revelation']) + 1.5))
+    vf = 'scale=480:-2'
+    c = e.get('_crop')
+    if c:
+        vf = f'crop=iw*{c[2]}:ih*{c[3]}:iw*{c[0]}:ih*{c[1]},scale=480:-2'
+    subprocess.run([FFMPEG, '-v', 'error', '-y', '-ss', f'{t:.2f}', '-i', str(e['_video']), '-frames:v', '1', '-vf', vf, '-q:v', '4', str(out)], check=True)
+
+
+def main():
+    items = load_all()
+    old = load_json(BANK / 'bank.json', {'tracks': []})
+    old_real = [t for t in old.get('tracks', []) if not t.get('demo')]
+    corrections = load_json(WORK / 'corrections.json', {})
+    report = []
+
+    # ---- regroupement par œuvre ----
+    groups: list[tuple[str, str, list]] = []  # (titre normalisé le plus court, catégorie, extraits)
+    for e in items:
+        wk = norm(e.get('titre'))
+        if not wk:
+            continue
+        for i, (k, cat, g) in enumerate(groups):
+            if cat == e['categorie'] and same_work(k, wk):
+                g.append(e)
+                if len(wk) < len(k):
+                    groups[i] = (wk, cat, g)
+                break
+        else:
+            groups.append((wk, e['categorie'], [e]))
+    # ---- puis par morceau : un morceau inconnu ou générique = doublon du morceau connu ----
+    works: dict[str, dict[str, list]] = {}
+    for wk, cat, g in groups:
+        themes: dict[str, list] = {}
+        for e in g:
+            tk = theme_key(e)
+            if tk:
+                themes.setdefault(tk, []).append(e)
+        unnamed = [e for e in g if not theme_key(e)]
+        if themes and unnamed:
+            # le son tranche quand il est net : ressemblance >= 0,6 = même musique (calibré sur les morceaux nommés)
+            rest = []
+            for u in unnamed:
+                score, key = max((similarity(fingerprint(u), fingerprint(n)), k) for k, lst in themes.items() for n in lst)
+                (themes[key] if score >= SAME_AUDIO else rest).append(u)
+            unnamed = rest
+        if not themes:
+            themes[''] = unnamed
+        elif unnamed and wk in UNNAMED_IS_OTHER:
+            themes[''] = unnamed
+            report.append(f"{g[0]['titre']} : {len(unnamed)} extrait(s) sans nom gardés comme autre thème (liste UNNAMED_IS_OTHER)")
+        elif unnamed and len(themes) == 1:
+            next(iter(themes.values())).extend(unnamed)
+        elif unnamed:
+            report.append(f"{g[0]['titre']} : {len(unnamed)} extrait(s) sans nom de morceau écartés (l'œuvre a déjà {len(themes)} morceaux nommés)")
+        works[f'{wk}|{cat}'] = themes
+
+    old_by_src = {(t.get('source') or {}).get('video', '') + f"@{(t.get('source') or {}).get('at', '')}": t for t in old_real}
+    used_ids = set()
+    tracks = []
+    for wk, themes in works.items():
+        multi = len(themes) > 1
+        for tk, group in themes.items():
+            best = pick_best(group)
+            src_key = f"{best['_video'].name}@{float(best['debut']):g}"
+            prev = old_by_src.get(src_key)
+            base = slugify(best['titre']) + (f"-{slugify(best.get('morceau') or 'theme')}" if multi else '')
+            tid = prev['id'] if prev else base
+            i = 2
+            while tid in used_ids:
+                tid = f'{base}-{i}'
+                i += 1
+            used_ids.add(tid)
+            aliases = []
+            for e in group:
+                for a in [*(e.get('alias') or []), e.get('titre')]:
+                    if a and norm(a) != norm(best['titre']) and norm(a) not in [norm(x) for x in aliases]:
+                        aliases.append(a)
+            diffs = [e['difficulte'] for e in group if e.get('difficulte') in (1, 2, 3)]
+            t = {
+                'id': tid,
+                'title': best['titre'],
+                'aliases': aliases or None,
+                'category': best['categorie'],
+                'difficulty': round(sum(diffs) / len(diffs)) if diffs else 2,
+                'year': next((e.get('annee') for e in group if e.get('annee')), None),
+                'song': best.get('morceau') or next((e.get('morceau') for e in group if e.get('morceau')), None) or ('Thème principal' if multi else None),
+                'artist': best.get('artiste') or next((e.get('artiste') for e in group if e.get('artiste')), None),
+                'franchise': best.get('saga') or next((e.get('saga') for e in group if e.get('saga')), None),
+                'audio': f'audio/{tid}.mp3',
+                'cover': f'covers/{tid}.jpg',
+                'reveal': round(float(best['revelation']) - float(best['debut'])
+                                - sum(max(0, min(y, float(best['revelation']) - float(best['debut'])) - x) for x, y in silences(best)), 1),
+                'themes': len(themes) if multi else None,
+                'source': {'video': best['_video'].name, 'at': float(best['debut'])},
+            }
+            if accept_song(t['song']) and norm(t['song']) != norm(t['title']):
+                t['acceptSong'] = True
+            if best.get('confiance') != 'sure':
+                t['check'] = best.get('confiance')
+            fix = corrections.get(tid, {})
+            if fix is None:
+                report.append(f'RETIRÉ (corrections) {tid}')
+                continue
+            t.update(fix)
+            tracks.append({k: v for k, v in t.items() if v is not None})
+            if len(group) > 1:
+                report.append(f"doublon : {best['titre']}{' / ' + best['morceau'] if best.get('morceau') else ''} ×{len(group)} -> gardé {best['_slug']} @ {fmt(float(best['debut']))}")
+
+    # ---- découpage ----
+    (BANK / 'audio').mkdir(parents=True, exist_ok=True)
+    (BANK / 'covers').mkdir(parents=True, exist_ok=True)
+    done = 0
+    if not DRY:
+        # registre fichier -> extrait source : un identifiant réutilisé après une fusion ne garde pas l'ancien son
+        reg_path = WORK / 'fichiers.json'
+        reg = load_json(reg_path, None)
+        if reg is None:
+            reg = {t['id']: f"{t['source']['video']}@{t['source']['at']:g}" for t in tracks}
+        for t in tracks:
+            best = next(e for e in items if e['_video'].name == t['source']['video'] and float(e['debut']) == t['source']['at'])
+            a = BANK / t['audio']
+            c = BANK / t['cover']
+            src = f"{t['source']['video']}@{t['source']['at']:g}"
+            if reg.get(t['id']) != src:
+                a.unlink(missing_ok=True)
+                c.unlink(missing_ok=True)
+                reg[t['id']] = src
+            if not a.exists():
+                cut_audio(best, a)
+            if not c.exists():
+                make_cover(best, c)
+            done += 1
+            if done % 50 == 0:
+                print(f'{done}/{len(tracks)}', flush=True)
+        # fichiers qui ne servent plus (démo, extraits fusionnés depuis)
+        keep = {t['audio'] for t in tracks} | {t['cover'] for t in tracks}
+        for f in list((BANK / 'audio').iterdir()) + list((BANK / 'covers').iterdir()):
+            if f'{f.parent.name}/{f.name}' not in keep:
+                f.unlink()
+        reg_path.write_text(json.dumps({t['id']: reg[t['id']] for t in tracks}, ensure_ascii=False, indent=0), encoding='utf-8')
+        tracks.sort(key=lambda t: (t['category'], norm(t['title'])))
+        (BANK / 'bank.json').write_text(json.dumps({'version': 1, 'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'tracks': tracks}, ensure_ascii=False, indent=1), encoding='utf-8')
+
+    cats = {}
+    for t in tracks:
+        cats[t['category']] = cats.get(t['category'], 0) + 1
+    head = [f'{len(items)} extraits lus dans {len({e["_slug"] for e in items})} vidéos -> {len(tracks)} dans la banque',
+            'par catégorie : ' + ', '.join(f'{k} {v}' for k, v in sorted(cats.items())),
+            f"à vérifier (pas lus à l'écran) : {sum(1 for t in tracks if t.get('check'))}", '']
+    (WORK / 'fusion.txt').write_text('\n'.join(head + report), encoding='utf-8')
+    gap_n = sum(1 for e in items if silences(e))
+    print('\n'.join(head))
+    print(f'extraits avec un blanc retiré au milieu : {gap_n}')
+    print(f'rapport : {WORK / "fusion.txt"}')
+
+
+if __name__ == '__main__':
+    main()

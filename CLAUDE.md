@@ -1,0 +1,59 @@
+# Buzzik — notes pour Claude
+
+Blind test en direct entre amis (nom provisoire « Buzzik »), même principe que Ouizz (`../Ouizz`) : un **grand écran**
+(PC/TV, il joue la musique) + les **téléphones** des joueurs (QR code → `#/j/<PIN>`). Interface en français.
+Propriétaire non-développeur → explications simples en français.
+
+## Deux modes de jeu (réglages par blind test, `GameSettings` dans `src/types.ts`)
+- **Buzzer** : la musique joue (`listenTime`), le 1er qui buzze → musique en pause, il répond à voix haute
+  (`answerTime`), puis voit la réponse sur son téléphone et dit lui-même s'il avait bon (+`pointsRight`, défaut 2) ;
+  faux → bloqué pour cette musique, la musique reprend pour les autres. L'animateur peut valider à sa place (boutons sur l'écran).
+- **Réponse écrite** : tout le monde tape le titre ; vérif tolérante (`checkAnswer` dans `src/bank.ts` : accents,
+  articles, fautes ≈ 1/5 lettres, chiffres romains, alias, titre de la chanson si `acceptSong`). Barèmes :
+  rapidité / podium 5-3-2-1 / premier seulement / fixe. Les mauvaises réponses s'affichent en bulles sur le grand écran.
+- Chaque musique : intro (« Musique 3/20 ») → écoute → fiche de l'œuvre (`revealTime`, la musique continue) → classement toutes les N musiques → podium.
+
+## Architecture
+Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
+(projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).
+- `src/game/engine.ts` : moteur autoritaire côté grand écran (`HostGame`) ; état public `PubState` (`net/protocol.ts`) diffusé
+  à chaque changement + toutes les 3 s ; sauvegardé dans localStorage → « Reprendre la partie » après rechargement.
+- `src/pages/Host.tsx` (grand écran + lecteur audio `audio.ts`, préchargement de l'extrait suivant, Espace = pause, → = passer),
+  `Player.tsx` (téléphone), `Library.tsx` (mes blind tests + générateur), `Editor.tsx`, `BankPage.tsx`.
+- Blind tests = listes d'identifiants dans localStorage (`storage.ts`) + export `.buzzik.json`.
+- **Générateur sans IA** (`src/generate.ts`) : mots-clés → catégories, difficulté, nombre, décennie, saga ; tire les extraits
+  les moins récemment joués, évite deux fois la même saga d'affilée ; « sans fin » = partie infinie (tirage pendant la partie).
+- QR code : sur localhost, le serveur de dev donne l'adresse Wi-Fi du PC (`/lan.json`, plugin dans `vite.config.ts`) ;
+  réglage ⚙️ « Adresse pour les téléphones » sinon.
+
+## Banque d'extraits (`public/bank/bank.json` + `audio/*.mp3` + `covers/*.jpg`)
+Construite à partir des vidéos YouTube de blind test de Gabin (`E:\Banque Blindtest`) :
+1. `py -3 tools/thumbs.py` : vignettes 1 image/s + volume → `.tmp/work/<slug>/`.
+2. Un sous-agent par vidéo suit `tools/CONSIGNES-DECOUPAGE.md` (outils `timeline.py`, `sheet.py`, `reveals.py`, `frame.py`, `check.py`)
+   et écrit `.tmp/work/<slug>/extraits.json`.
+3. `py -3 tools/build_bank.py` fusionne : **une œuvre = un extrait, sauf morceau différent** (« Cantina Band » ≠ « Thème principal » ;
+   morceau vide ou générique = même morceau) ; garde les identifiants existants ; corrections à la main dans `.tmp/work/corrections.json` ;
+   rapport `.tmp/work/fusion.txt`. `--dry` = rapport seul.
+   - Même œuvre sous deux titres (« Harry Potter » / « … à l'école des sorciers ») : fusion par préfixe, sauf liste `NOT_SAME`
+     (Rocky ≠ Rocky Horror, Mission ≠ Mission : Impossible, Dune ≠ Dune 2…).
+   - Extrait sans nom de morceau quand l'œuvre en a un nommé : `tools/similar.py` compare le son (chromagramme) ;
+     ressemblance ≥ 0,6 = même musique (calibré : aucun couple de morceaux différents au-dessus de 0,53) ; en dessous on ne sait pas →
+     doublon par défaut, sauf œuvres de `UNNAMED_IS_OTHER` (Star Wars, Shrek, Mamma Mia…) où c'est le thème principal.
+   - Morceaux devinés de mémoire par les sous-agents (vidéos `UNTRUSTED_SONGS`) ignorés.
+   - Blancs/compte à rebours au milieu d'un extrait (vidéo des génériques de dessins animés) retirés au découpage.
+   - Le lecteur joue l'extrait en boucle (mode écrit : 20 s d'écoute > durée de certains extraits).
+   - Vidéo en double ignorée : « TOUT GENRE (cinéma…hits gaming) » = « TOUT GENRE 2 » (pas de `extraits.json`).
+**Banque en ligne PRIVÉE (choix de Gabin, 11/12/2026, pour jouer depuis n'importe quel ordinateur)** : bucket Supabase `buzzik`
+(projet Road2Fit, `supabase/buzzik-bucket.sql`, aucune règle d'accès) lu seulement par la fonction `supabase/functions/buzzik-bank`
+après le « code Buzzik » (secret `BUZZIK_CODE`, tapé une fois sur le grand écran, `src/components/BankGate.tsx`) → liens signés 24 h.
+Envoi : `py -3 tools/upload_bank.py` (code admin `.tmp/admin-code.txt`, secret `BUZZIK_ADMIN` ; n'envoie que ce qui a changé).
+Les musiques sont protégées par le droit d'auteur : **jamais** dans le dépôt GitHub ni sur le site public (`public/bank` ignoré
+par git ; le déploiement échoue si `dist/bank` existe). Serveur de dev = banque locale ; `?cloud` dans l'adresse force la banque en ligne.
+Codes : `.tmp/code-buzzik.txt`, `.tmp/buzzik.env` (jamais publiés). Changer de code = `supabase secrets set` puis prévenir les amis.
+Quota partagé avec Road2Fit (1 Go, 5 Go de sortie/mois) : une partie ≈ 7 Mo ; surveiller si l'usage paraît anormal.
+`npm run demo` recrée la petite banque de démonstration (mélodies du domaine public) si la vraie n'existe pas.
+
+## Vérifier
+`npm test`, `npx tsc --noEmit`. Serveur : entrée `buzzik` de `Claude dump/.claude/launch.json` (port 5230).
+Partie complète : `node tests/e2e.mjs` (mode test local, 2 joueurs, buzzer puis écrit ; captures `.tmp/shots/`) —
+lancer depuis PowerShell (Edge ne démarre pas depuis le Bash bac à sable).

@@ -1,0 +1,8 @@
+node_modules
+dist
+.tmp
+*.log
+# banque de musiques : jamais dans le dépôt (elle est dans l espace privé en ligne)
+public/bank
+__pycache__
+supabase/.temp

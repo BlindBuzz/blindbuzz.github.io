@@ -1,0 +1,124 @@
+// ---------- Banque d'extraits (public/bank/bank.json) ----------
+
+/** Familles d'œuvres. Ajouter une famille = une entrée ici + une dans CATEGORIES (bank.ts). */
+export type Category = 'film' | 'serie' | 'dessin-anime' | 'anime' | 'jeu-video' | 'chanson' | 'tv' | 'autre';
+
+/** 1 = facile (tout le monde connaît), 2 = moyen, 3 = difficile (pour les connaisseurs) */
+export type Difficulty = 1 | 2 | 3;
+
+export interface Track {
+  id: string;
+  /** L'œuvre à trouver : « Le Roi Lion », « Breaking Bad », « Super Mario Galaxy »… */
+  title: string;
+  /** Autres réponses acceptées en mode « réponse écrite » (titre original, surnom, abréviation…) */
+  aliases?: string[];
+  category: Category;
+  difficulty: Difficulty;
+  year?: number;
+  /** Titre du morceau (« Hakuna Matata ») et interprète / compositeur */
+  song?: string;
+  artist?: string;
+  /** Saga / licence (« Disney », « Star Wars », « Pokémon ») : sert au générateur et évite deux extraits de la même saga d'affilée */
+  franchise?: string;
+  tags?: string[];
+  /** Fichier audio de l'extrait, relatif à bank/ (ex. « audio/roi-lion.mp3 ») */
+  audio: string;
+  /** Début de l'écoute dans le fichier, en secondes (0 par défaut) */
+  start?: number;
+  /** Affiche / jaquette, relative à bank/ (ex. « covers/roi-lion.jpg ») */
+  cover?: string;
+  /** Le titre du morceau est aussi une bonne réponse (chanson connue : « Hakuna Matata » pour Le Roi Lion) */
+  acceptSong?: boolean;
+  /** Nombre de thèmes différents de la même œuvre dans la banque (2 = « Thème principal » et « Cantina Band »…) */
+  themes?: number;
+  /** Secondes après le début du fichier où la vidéo d'origine révélait la réponse */
+  reveal?: number;
+  /** Identification à vérifier (titre pas lu à l'écran) */
+  check?: 'probable' | 'incertain';
+  /** Provenance : vidéo d'origine et moment de l'extrait (pour retrouver ou corriger) */
+  source?: { video: string; at: number };
+  /** Extrait de démonstration (sons synthétisés), à ignorer quand la vraie banque arrive */
+  demo?: boolean;
+}
+
+export interface Bank {
+  version: 1;
+  updated?: string;
+  tracks: Track[];
+}
+
+// ---------- Blind tests construits (stockés dans le navigateur de l'animateur) ----------
+
+export type GameMode = 'buzzer' | 'ecrit';
+
+/** Barème du mode « réponse écrite » */
+export type TypedScoring =
+  | 'rapidite'   // plus on répond vite, plus on gagne (jusqu'à `maxPoints`, au moins la moitié)
+  | 'podium'     // 1er : 5 pts, 2e : 3 pts, 3e : 2 pts, ensuite 1 pt
+  | 'premier'    // seul le premier marque (`maxPoints`)
+  | 'fixe';      // tous ceux qui trouvent marquent `maxPoints`
+
+export interface GameSettings {
+  mode: GameMode;
+  /** Durée d'écoute avant la révélation (s). Le chrono s'arrête pendant qu'un joueur répond au buzzer. */
+  listenTime: number;
+  /** Durée d'affichage de la fiche (la musique continue) */
+  revealTime: number;
+  // --- buzzer ---
+  /** Temps pour dire sa réponse à voix haute après avoir buzzé */
+  answerTime: number;
+  pointsRight: number;
+  /** Points en cas de mauvaise réponse (0 ou négatif) */
+  pointsWrong: number;
+  // --- réponse écrite ---
+  typedScoring: TypedScoring;
+  maxPoints: number;
+  /** Afficher les mauvaises réponses des joueurs sur le grand écran */
+  showWrong: boolean;
+  // --- commun ---
+  /** Classement toutes les N musiques (0 = seulement à la fin) */
+  scoresEvery: number;
+  /** Volume de la musique 0..1 */
+  volume: number;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  mode: 'buzzer',
+  listenTime: 12,
+  revealTime: 6,
+  answerTime: 8,
+  pointsRight: 2,
+  pointsWrong: 0,
+  typedScoring: 'rapidite',
+  maxPoints: 10,
+  showWrong: true,
+  scoresEvery: 10,
+  volume: 0.9,
+};
+
+/** Durée d'écoute conseillée quand on change de mode */
+export const MODE_LISTEN: Record<GameMode, number> = { buzzer: 12, ecrit: 20 };
+
+/** Critères d'un blind test généré (ou d'une partie infinie) */
+export interface Filters {
+  categories: Category[];
+  difficulties: Difficulty[];
+  yearFrom?: number;
+  yearTo?: number;
+  /** Mots libres (saga, tag, titre) : un extrait doit en contenir au moins un */
+  keywords: string[];
+}
+
+export interface BlindTest {
+  id: string;
+  name: string;
+  /** Identifiants des extraits de la banque, dans l'ordre */
+  trackIds: string[];
+  settings: GameSettings;
+  /** Partie infinie : pas de liste fixe, on tire au sort selon ces critères */
+  infinite?: Filters;
+  /** Demande d'origine si généré (« films et séries difficile ») */
+  prompt?: string;
+  createdAt: number;
+  updatedAt: number;
+}
