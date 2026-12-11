@@ -139,6 +139,10 @@ export const sfx = {
   tick() { tone(1000, 0, 0.05, 'square', 0.08); },
   join() { tone(660, 0, 0.1, 'sine', 0.15); tone(990, 0.08, 0.15, 'sine', 0.15); },
   whoosh() { tone(200, 0, 0.35, 'sine', 0.12, 900); },
+  /** coup de grosse caisse (une marche du podium) */
+  thud() { tone(140, 0, 0.28, 'sine', 0.4, 45); tone(90, 0, 0.2, 'triangle', 0.2, 40); },
+  /** roulement de tambour qui accélère (avant la 1re place) */
+  drum() { let t = 0; for (let i = 0; i < 14; i++) { tone(180, t, 0.07, 'triangle', 0.18, 90); t += Math.max(0.035, 0.12 - i * 0.007); } },
 };
 
 // ---------- Un son de buzz par joueur (8 variantes, choisies d'après le pid) ----------

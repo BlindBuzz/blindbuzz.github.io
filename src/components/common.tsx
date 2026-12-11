@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { CATEGORIES, DIFFICULTIES } from '../bank';
 import type { Card } from '../net/protocol';
+import { PALETTE, Typewriter, useCountUp, useParticleBudget } from './fx';
 
 // ---------- Routage par « # » (compatible GitHub Pages) ----------
 export function useHashRoute(): { path: string[]; query: URLSearchParams } {
@@ -73,16 +74,17 @@ export function Ring({ left, total, size = 120, label, color }: { left: number; 
   const c = 2 * Math.PI * r;
   const frac = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
   const sec = Math.ceil(left / 1000);
-  const col = color ?? (sec <= 3 ? 'var(--hot)' : 'var(--accent)');
+  const urgent = sec <= 3 && left > 0;
+  const col = color ?? (urgent ? 'var(--hot)' : 'var(--accent)');
   return (
-    <div className={`ring ${sec <= 3 && left > 0 ? 'pulse' : ''}`} style={{ width: size, height: size }}>
+    <div className={`ring ${urgent ? 'urgent' : ''}`} style={{ width: size, height: size }}>
       <svg width={size} height={size}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="rgba(0,0,0,.25)" stroke="rgba(255,255,255,.12)" strokeWidth="8" />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} strokeWidth="8" strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform={`rotate(-90 ${size / 2} ${size / 2})`}
           style={{ transition: 'stroke-dashoffset .12s linear' }} />
       </svg>
-      <span style={{ fontSize: size / 2.8 }}>{label ?? sec}</span>
+      <span key={urgent ? sec : 'n'} className={urgent ? 'ring-tick' : ''} style={{ fontSize: size / 2.8 }}>{label ?? sec}</span>
     </div>
   );
 }
@@ -100,19 +102,26 @@ export function QR({ text, size = 200 }: { text: string; size?: number }) {
 export function CardView({ card, big }: { card: Card; big?: boolean }) {
   const cat = CATEGORIES[card.category] ?? CATEGORIES.autre;
   const [imgOk, setImgOk] = useState(true);
+  const face = card.cover && imgOk
+    ? <img src={card.cover} alt="" onError={() => setImgOk(false)} />
+    : <div className="work-cover-ph">{cat.emoji}</div>;
   return (
     <div className={`work-card ${big ? 'big' : ''}`} style={{ ['--cat' as string]: cat.color }}>
       <div className="work-cover">
-        {card.cover && imgOk
-          ? <img src={card.cover} alt="" onError={() => setImgOk(false)} />
-          : <div className="work-cover-ph">{cat.emoji}</div>}
+        {big ? (
+          // la jaquette se retourne comme une carte : dos « ? » puis face
+          <div className="cover-flip">
+            <div className="cover-face">{face}</div>
+            <div className="cover-back">?</div>
+          </div>
+        ) : face}
       </div>
       <div className="work-info">
         <div className="row">
           <span className="cat-badge">{cat.emoji} {cat.label}</span>
           <span className="stars" title={DIFFICULTIES[card.difficulty]?.label}>{DIFFICULTIES[card.difficulty]?.stars}</span>
         </div>
-        <h2 className="work-title">{card.title}</h2>
+        <h2 className="work-title">{big ? <Typewriter text={card.title} delay={750} /> : card.title}</h2>
         {card.year && <div className="work-year">{card.year}</div>}
         {(card.song || card.artist) && (
           <div className="work-song">♪ {card.song}{card.song && card.artist ? ' — ' : ''}{card.artist}</div>
@@ -126,17 +135,29 @@ export function CardView({ card, big }: { card: Card; big?: boolean }) {
 export function Modal({ children, onClose, wide }: { children: ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal pop ${wide ? 'wide' : ''}`}>{children}</div>
+      <div className={`modal ${wide ? 'wide' : ''}`}>{children}</div>
     </div>
   );
 }
 
-export function Confetti({ count = 120 }: { count?: number }) {
+/** Confettis légers : 70 pièces au plus, retirées du DOM quand elles sont tombées. `after` : attendre N ms avant de les lancer. */
+export function Confetti({ count = 70, after = 0, life = 7000 }: { count?: number; after?: number; life?: number }) {
+  const [on, setOn] = useState(after <= 0);
+  useEffect(() => {
+    if (after <= 0) return;
+    const t = window.setTimeout(() => setOn(true), after);
+    return () => clearTimeout(t);
+  }, [after]);
+  return on ? <ConfettiPieces count={Math.min(count, 70)} life={life} /> : null;
+}
+
+function ConfettiPieces({ count, life }: { count: number; life: number }) {
   const pieces = useMemo(() => Array.from({ length: count }, (_, i) => ({
-    left: Math.random() * 100, delay: Math.random() * 1.5, dur: 2.5 + Math.random() * 2.5,
-    color: ['#ff3d7f', '#7c4dff', '#ffd43b', '#4dabf7', '#69db7c', '#ffa94d'][i % 6], rot: Math.random() * 360,
+    left: Math.random() * 100, delay: Math.random() * 1.2, dur: 2.5 + Math.random() * 2.2, color: PALETTE[i % PALETTE.length],
   })), [count]);
-  return <>{pieces.map((p, i) => <span key={i} className="confetti" style={{ left: `${p.left}%`, background: p.color, animationDelay: `${p.delay}s`, animationDuration: `${p.dur}s`, transform: `rotate(${p.rot}deg)` }} />)}</>;
+  const run = useParticleBudget(count, life);
+  if (!run) return null;
+  return <>{pieces.map((p, i) => <span key={i} className="confetti" style={{ left: `${p.left}%`, background: p.color, animationDelay: `${p.delay}s`, animationDuration: `${p.dur}s` }} />)}</>;
 }
 
 export function useLatest<T>(v: T) {
@@ -147,13 +168,25 @@ export function useLatest<T>(v: T) {
 
 export const EMOJIS = ['🦊', '🐼', '🐸', '🐙', '🦄', '🐯', '🐵', '🐧', '🦖', '🐝', '🦉', '🐳', '🍕', '🌮', '🍩', '👽', '🤖', '👻', '🎃', '⭐', '🔥', '🌈', '🎸', '🥁', '🎺', '🎧', '😎', '🤠', '🥷', '🧙'];
 
-/** Joueurs en pastilles (salle d'attente, bas de l'écran) */
+/** Joueurs en pastilles (salle d'attente, bas de l'écran). Quand le score monte : « +N » qui s'envole et score qui défile. */
 export function PlayerChip({ emoji, name, score, dim, hot, color, children }: { emoji: string; name: string; score?: number; dim?: boolean; hot?: boolean; color?: string; children?: ReactNode }) {
+  const shown = useCountUp(score ?? 0);
+  const prev = useRef(score);
+  const [fly, setFly] = useState<{ n: number; k: number } | null>(null);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = score;
+    if (score === undefined || before === undefined || score <= before) return;
+    setFly({ n: score - before, k: Date.now() });
+    const t = window.setTimeout(() => setFly(null), 1700);
+    return () => clearTimeout(t);
+  }, [score]);
   return (
     <div className={`pchip ${dim ? 'dim' : ''} ${hot ? 'hot' : ''} ${color ? 'teamed' : ''}`} style={color ? { ['--team' as string]: color } : undefined}>
       <span className="pchip-e">{emoji}</span>
       <span className="pchip-n">{name}</span>
-      {score !== undefined && <b className="pchip-s">{score}</b>}
+      {score !== undefined && <b className={`pchip-s ${fly ? 'bump' : ''}`}>{shown}</b>}
+      {fly && <span key={fly.k} className="pts-fly">+{fly.n}</span>}
       {children}
     </div>
   );

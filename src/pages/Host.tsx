@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { bankUrl, freshLinks, useBank } from '../bank';
 import { buzzSound, sfx, TrackPlayer } from '../audio';
 import { CardView, Confetti, go, Modal, PlayerChip, QR, Ring, useNow, usePhoneBaseUrl } from '../components/common';
+import { Burst, CountUp, cssVars, Delayed, RankArrow, reduced, useFlip, useGrow, useStandings, type StandingRow } from '../components/fx';
 import { ReportForm } from '../components/ReportForm';
 import { SettingsForm } from '../components/SettingsForm';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
@@ -10,7 +11,7 @@ import { HostGame, type HostView } from '../game/engine';
 import { FLASH_MS, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
 import { getGages, resetGages, setGages } from '../gages';
-import type { PubGage, PubState } from '../net/protocol';
+import type { PubGage, PubPlayer, PubState } from '../net/protocol';
 import { getSoiree, resetSoiree } from '../soiree';
 import { getTest, rememberSettings, saveTest, listTests } from '../storage';
 import { reportTrack } from '../cloud';
@@ -122,6 +123,23 @@ function Stage({ game }: { game: HostGame }) {
     return () => { game.onReact = () => {}; };
   }, [game]);
 
+  // ----- mauvaise réponse au buzzer : un joueur de plus est bloqué pour cette musique → flash et secousse rouges -----
+  const blockedN = v?.pub.blocked.length ?? 0;
+  const roundIdx = v?.pub.idx ?? -1;
+  const lastBlocked = useRef({ idx: -1, n: 0 });
+  const [badK, setBadK] = useState(0);
+  const [badOn, setBadOn] = useState(false);
+  useEffect(() => {
+    const b = lastBlocked.current;
+    if (roundIdx === b.idx && blockedN > b.n) { setBadK(Date.now()); setBadOn(true); }
+    lastBlocked.current = { idx: roundIdx, n: blockedN };
+  }, [blockedN, roundIdx]);
+  useEffect(() => {
+    if (!badOn) return;
+    const t = window.setTimeout(() => setBadOn(false), 650);
+    return () => clearTimeout(t);
+  }, [badOn, badK]);
+
   // ----- pilotage de la musique selon la phase -----
   const phase = v?.s.phase;
   const paused = v?.s.pausedLeft !== undefined;
@@ -191,8 +209,9 @@ function Stage({ game }: { game: HostGame }) {
   const showSpecial = pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal');
 
   return (
-    <div className={`app stage phase-${pub.phase} mode-${pub.mode} ${pub.special ? `special-${pub.special}` : ''}`} data-phase={pub.phase}>
+    <div className={`app stage phase-${pub.phase} mode-${pub.mode} ${pub.special ? `special-${pub.special}` : ''} ${badOn ? 'bad-on' : ''}`} data-phase={pub.phase}>
       <div className="stage-bg" />
+      {badK > 0 && badOn && <div key={badK} className="bad-flash" />}
       <header className="stage-top">
         <div className="logo">Buzz<b>ik</b></div>
         <div className="stage-title">{pub.title}</div>
@@ -207,12 +226,15 @@ function Stage({ game }: { game: HostGame }) {
 
       <main className="stage-main">
         {showSpecial && pub.special && <SpecialBadge kind={pub.special} />}
-        {pub.phase === 'lobby' && <Lobby pub={pub} joinUrl={joinUrl} game={game} />}
-        {pub.phase === 'intro' && <Intro pub={pub} />}
-        {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={audioState} />}
-        {pub.phase === 'reveal' && <Reveal pub={pub} onReport={v.track ? openReport : undefined} />}
-        {pub.phase === 'scores' && <Scores pub={pub} />}
-        {pub.phase === 'end' && <End pub={pub} game={game} />}
+        {/* chaque phase est dans un bloc qui apparaît en fondu (~250 ms) ; écoute et buzz partagent le même bloc */}
+        <div className="phase-view" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
+          {pub.phase === 'lobby' && <Lobby pub={pub} joinUrl={joinUrl} game={game} />}
+          {pub.phase === 'intro' && <Intro pub={pub} />}
+          {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={audioState} />}
+          {pub.phase === 'reveal' && <Reveal pub={pub} onReport={v.track ? openReport : undefined} />}
+          {pub.phase === 'scores' && <Scores pub={pub} />}
+          {pub.phase === 'end' && <End pub={pub} game={game} />}
+        </div>
       </main>
 
       {inGame && (
@@ -291,7 +313,7 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
                 <h3>{t.emoji} {t.name}</h3>
                 <div className="team-members">
                   {pub.players.filter((p) => (p.team ?? 0) === i).map((p) => (
-                    <div key={p.pid} className="lobby-player pop" onClick={() => kick(p)} title="Cliquer pour retirer">
+                    <div key={p.pid} className="lobby-player drop" onClick={() => kick(p)} title="Cliquer pour retirer">
                       <span className="lp-e">{p.emoji}</span><span>{p.name}</span>
                     </div>
                   ))}
@@ -302,7 +324,7 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
         ) : (
           <div className="lobby-players">
             {pub.players.map((p) => (
-              <div key={p.pid} className="lobby-player pop" onClick={() => kick(p)} title="Cliquer pour retirer">
+              <div key={p.pid} className="lobby-player drop" onClick={() => kick(p)} title="Cliquer pour retirer">
                 <span className="lp-e">{p.emoji}</span><span>{p.name}</span>
               </div>
             ))}
@@ -321,8 +343,9 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
 function Intro({ pub }: { pub: PubState }) {
   return (
     <div className="intro">
+      <div className="intro-flash" aria-hidden />
       <div className="intro-label slide-in">Musique</div>
-      <div className={`intro-num zoom-in ${pub.special ? 'with-special' : ''}`}>{pub.idx + 1}</div>
+      <div className={`intro-num drop-big ${pub.special ? 'with-special' : ''}`}>{pub.idx + 1}</div>
       {pub.total > 0 && <div className="intro-of">sur {pub.total}</div>}
       {pub.special && <SpecialBanner kind={pub.special} pub={pub} />}
     </div>
@@ -340,11 +363,17 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
   const left = useLeft(pub);
   const listening = pub.phase === 'listen';
   const buzzer = pub.buzzer ? pub.players.find((p) => p.pid === pub.buzzer!.pid) : undefined;
+  // les 3 dernières secondes : un « tic » par seconde (le son existe déjà dans audio.ts)
+  const sec = Math.ceil(left / 1000);
+  const paused = pub.pausedLeft !== undefined;
+  useEffect(() => { if (listening && !paused && sec >= 1 && sec <= 3) sfx.tick(); }, [sec, listening, paused]);
   return (
     <div className="listen">
-      <div className={`vinyl-zone ${listening && pub.pausedLeft === undefined ? 'spin' : ''}`}>
+      <div className={`vinyl-zone ${listening && !paused ? 'spin' : ''}`}>
+        <div className="vinyl-glow" aria-hidden />
         <div className="vinyl"><div className="vinyl-label">?</div></div>
-        <div className="eq">{Array.from({ length: 24 }, (_, i) => <span key={i} style={{ animationDelay: `${(i * 137) % 900}ms` }} />)}</div>
+        <div className="eq">{Array.from({ length: 24 }, (_, i) => <span key={i} style={cssVars({ animationDelay: `${(i * 137) % 900}ms`, '--d': `${520 + (i * 97) % 520}ms` })} />)}</div>
+        <div className="notes" aria-hidden>{['♪', '♫', '♪', '♬', '♫', '♪'].map((n, i) => <span key={i} style={cssVars({ '--i': i })}>{n}</span>)}</div>
       </div>
       <div className="listen-info">
         {listening && <Ring left={left} total={pub.dur} size={150} />}
@@ -367,7 +396,8 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
       {pub.phase === 'buzz' && pub.buzzer && buzzer && (
         <div className="buzz-overlay">
           <div className="buzz-flash" />
-          <div className="buzz-card pop">
+          <span className="buzz-wave" aria-hidden /><span className="buzz-wave w2" aria-hidden />
+          <div className="buzz-card">
             <div className="buzz-emoji">{buzzer.emoji}</div>
             <div className="buzz-name">{buzzer.name}</div>
             {pub.buzzer.stage === 'speak' ? (
@@ -428,6 +458,7 @@ function Reveal({ pub, onReport }: { pub: PubState; onReport?: () => void }) {
   const winners = pub.found.map((f) => ({ ...f, p: pub.players.find((x) => x.pid === f.pid) }));
   return (
     <div className="reveal">
+      {winners.length > 0 && <Burst count={44} x="50%" y="38%" spread={300} />}
       <div className="reveal-card zoom-in"><CardView card={pub.card} big /></div>
       <div className="reveal-who slide-up">
         {winners.length === 0 && <span className="nobody">😶 Personne n'a trouvé</span>}
@@ -445,23 +476,32 @@ function Reveal({ pub, onReport }: { pub: PubState; onReport?: () => void }) {
 
 // ---------- classement ----------
 function Scores({ pub, title = 'Classement' }: { pub: PubState; title?: string }) {
-  const top = pub.players.slice(0, pub.teams ? 6 : 10);
-  const max = Math.max(1, ...top.map((p) => p.score));
+  // les lignes arrivent dans l'ancien ordre, les barres poussent, puis les lignes glissent vers leur nouvelle place (FLIP)
+  const { rows, settled } = useStandings(pub.players, pub.teams ? 6 : 10);
+  const max = Math.max(1, ...rows.map((r) => r.p.score));
+  const list = useFlip<HTMLDivElement>(rows.map((r) => r.p.pid).join());
   return (
     <div className={`scores ${pub.teams ? 'with-teams' : ''}`}>
       <h1 className="slide-in">{title}</h1>
       {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
-      <div className="score-bars">
-        {top.map((p, i) => (
-          <div key={p.pid} className="score-row slide-up" style={{ animationDelay: `${(i + (pub.teams || 0)) * 80}ms` }}>
-            <span className="score-rank">{p.rank}</span>
-            <span className="score-e">{p.emoji}</span>
-            <span className="score-name" style={pub.teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</span>
-            <div className="score-bar"><div style={{ width: `${Math.max(4, (p.score / max) * 100)}%`, background: pub.teams ? TEAMS[p.team ?? 0].color : undefined }} /></div>
-            <b className="score-pts">{p.score}</b>
-          </div>
-        ))}
+      <div className="score-bars" ref={list}>
+        {rows.map((r, i) => <ScoreLine key={r.p.pid} r={r} i={i} max={max} settled={settled} teams={pub.teams} />)}
       </div>
+    </div>
+  );
+}
+
+function ScoreLine({ r, i, max, settled, teams }: { r: StandingRow<PubPlayer>; i: number; max: number; settled: boolean; teams: number }) {
+  const { p } = r;
+  const w = useGrow(Math.max(4, (p.score / max) * 100), r.prevScore !== undefined ? Math.max(4, (r.prevScore / max) * 100) : 4);
+  return (
+    <div className="score-row has-arrow stagger-fade" data-flip={p.pid} style={cssVars({ '--i': i })}>
+      <span className="score-rank">{settled ? p.rank : r.prevRank ?? p.rank}</span>
+      <span className="score-e">{p.emoji}</span>
+      <span className="score-name" style={teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</span>
+      <div className="score-bar"><div style={{ width: `${w}%`, background: teams ? TEAMS[p.team ?? 0].color : undefined }} /></div>
+      <b className="score-pts"><CountUp value={p.score} from={r.prevScore ?? 0} ms={900} /></b>
+      {settled ? <RankArrow delta={r.delta} /> : <span className="rank-arrow" />}
     </div>
   );
 }
@@ -475,7 +515,6 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
   const step = steps[Math.min(n, steps.length - 1)];
   return (
     <div className={`end ${pub.teams ? 'compact' : ''}`}>
-      <Confetti />
       {step === 'podium' && <EndPodium pub={pub} />}
       {step === 'trophees' && <Trophies pub={pub} />}
       {step === 'gage' && pub.gage && <GageSlot gage={pub.gage} onReroll={() => game.rerollGage()} />}
@@ -493,16 +532,35 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
   );
 }
 
+/** Podium : les marches montent une par une (3e, 2e puis 1re), coup de grosse caisse à chaque marche, roulement avant la 1re, confettis */
+const STEP_MS = 950;
 function EndPodium({ pub }: { pub: PubState }) {
   const [a, b, c] = pub.players;
   const podium = [b, a, c];
+  const seq = [c, b, a].filter(Boolean);
+  const delayOf = (p?: PubPlayer) => {
+    const k = p ? seq.indexOf(p) : -1;
+    return Math.max(0, k) * STEP_MS + (k > 0 && k === seq.length - 1 ? 600 : 0);
+  };
+  useEffect(() => {
+    if (reduced()) return;
+    const ts: number[] = [];
+    seq.forEach((p, k) => {
+      const d = delayOf(p);
+      const last = k === seq.length - 1;
+      if (last) { ts.push(window.setTimeout(() => sfx.drum(), Math.max(0, d - 1050))); ts.push(window.setTimeout(() => { sfx.thud(); sfx.good(); }, d + 380)); }
+      else ts.push(window.setTimeout(() => sfx.thud(), d + 380));
+    });
+    return () => ts.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <>
       <h1 className="zoom-in">🏆 Fin du blind test !</h1>
       {pub.teams > 0 && <div className="end-teams"><TeamBars players={pub.players} teams={pub.teams} /></div>}
       <div className="podium">
         {podium.map((p, i) => p && (
-          <div key={p.pid} className={`podium-col p${[2, 1, 3][i]} slide-up`} style={{ animationDelay: `${[400, 900, 0][i]}ms` }}>
+          <div key={p.pid} className={`podium-col p${[2, 1, 3][i]}`} style={cssVars({ '--delay': `${delayOf(p)}ms` })}>
             <div className="podium-e">{p.emoji}</div>
             <div className="podium-n" style={pub.teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</div>
             <div className="podium-s">{p.score} pts</div>
@@ -510,8 +568,10 @@ function EndPodium({ pub }: { pub: PubState }) {
           </div>
         ))}
       </div>
+      {a && <Confetti after={delayOf(a) + 450} />}
+      {a && <Delayed ms={delayOf(a) + 400}><Burst fixed x="50%" y="48%" count={50} spread={340} /></Delayed>}
       {pub.players.length > 3 && (
-        <div className="rest">{pub.players.slice(3).map((p) => <PlayerChip key={p.pid} emoji={p.emoji} name={`${p.rank}. ${p.name}`} score={p.score} color={pub.teams ? TEAMS[p.team ?? 0].color : undefined} />)}</div>
+        <div className="rest stagger-fade">{pub.players.slice(3).map((p) => <PlayerChip key={p.pid} emoji={p.emoji} name={`${p.rank}. ${p.name}`} score={p.score} color={pub.teams ? TEAMS[p.team ?? 0].color : undefined} />)}</div>
       )}
     </>
   );

@@ -78,7 +78,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
         <span className="pt-idx">{inGame ? `Musique ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
-      <main className="phone-main">
+      <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
         <div className="col" style={{ width: '100%', maxWidth: 440, margin: '0 auto' }}>
           <div className="remote-phase">{PHASE_LABEL[pub.phase]}{paused && inGame ? ' · ⏸ en pause' : ''}</div>
           {pub.special && inGame && <div className="special-row"><SpecialBadge kind={pub.special} /></div>}

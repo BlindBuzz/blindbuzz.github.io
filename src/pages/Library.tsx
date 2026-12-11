@@ -2,9 +2,11 @@ import { useMemo, useRef, useState } from 'react';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
 import { MIN_THEME_TRACKS, THEMES, themeCount, type Theme } from '../themes';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
+import { cssVars, tilt } from '../components/fx';
 import { TrackRow, usePreviewId } from '../components/TrackBits';
 import { describe, parseRequest, pickTracks, type Request } from '../generate';
 import { deleteTest, EMPTY_FILTERS, exportTests, importTests, lastSettings, listTests, newTest, saveTest, setTempShared } from '../storage';
+import { getSoiree, resetSoiree } from '../soiree';
 import { MODE_LISTEN, type BlindTest, type Filters, type GameMode, type Track } from '../types';
 
 const EXAMPLES = [
@@ -56,6 +58,7 @@ export function LibraryPage() {
       <Nav active="tests" />
       <div className="page col">
         <QuickStart tracks={bank?.tracks ?? []} />
+        <SoireeCard />
         <Generator tracks={bank?.tracks ?? []} />
 
         <div className="row section-head">
@@ -71,11 +74,11 @@ export function LibraryPage() {
         </div>
         {!tests.length && <p className="muted">Aucun blind test enregistré. Génère-en un au-dessus, ou crée le tien avec « Nouveau ».</p>}
         <div className="test-grid">
-          {tests.map((t) => {
+          {tests.map((t, ti) => {
             const n = t.trackIds.filter((id) => byId.has(id)).length;
             const cats = [...new Set(t.trackIds.map((id) => byId.get(id)?.category).filter(Boolean))] as Track['category'][];
             return (
-              <div key={t.id} className="test-card card">
+              <div key={t.id} className="test-card card stagger-up" style={cssVars({ '--i': Math.min(ti, 12) })}>
                 <div className="tc-cats">{cats.slice(0, 5).map((c) => <span key={c}>{CATEGORIES[c].emoji}</span>)}{t.infinite && <span>∞</span>}</div>
                 <h3>{t.name}</h3>
                 <div className="muted small">{t.infinite ? `Sans fin · ${describe(t.infinite, 0)}` : `${n} musique${n > 1 ? 's' : ''}`} · {t.settings.mode === 'buzzer' ? '🔴 Buzzer' : '⌨️ Écrit'}</div>
@@ -151,7 +154,7 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
         <div className="col">
           <h2>🎯 Thèmes prêts à jouer</h2>
           <div className="theme-grid">
-            {themes.map(({ theme, n }) => <ThemeCard key={theme.id} theme={theme} n={n} onPlay={() => launch(theme.name, theme.filters, theme.count ?? 20)} onEndless={() => launch(`${theme.name} (sans fin)`, theme.filters, 0, true)} />)}
+            {themes.map(({ theme, n }, i) => <ThemeCard key={theme.id} i={i} theme={theme} n={n} onPlay={() => launch(theme.name, theme.filters, theme.count ?? 20)} onEndless={() => launch(`${theme.name} (sans fin)`, theme.filters, 0, true)} />)}
           </div>
         </div>
       )}
@@ -159,15 +162,42 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
   );
 }
 
-function ThemeCard({ theme, n, onPlay, onEndless }: { theme: Theme; n: number; onPlay: () => void; onEndless: () => void }) {
+function ThemeCard({ theme, n, i, onPlay, onEndless }: { theme: Theme; n: number; i: number; onPlay: () => void; onEndless: () => void }) {
   return (
-    <div className="theme-card" style={{ background: `linear-gradient(135deg, ${theme.colors[0]}, ${theme.colors[1]})` }}>
+    <div className="theme-card stagger-up" style={{ background: `linear-gradient(135deg, ${theme.colors[0]}, ${theme.colors[1]})`, ...cssVars({ '--i': Math.min(i, 16) }) }} {...tilt}>
       <button className="theme-main" onClick={onPlay} title={`Jouer ${theme.name}`}>
         <span className="theme-emoji">{theme.emoji}</span>
         <b>{theme.name}</b>
         <small>{n} musique{n > 1 ? 's' : ''}</small>
       </button>
       <button className="theme-endless" onClick={onEndless} title="Partie sans fin sur ce thème">∞</button>
+    </div>
+  );
+}
+
+// ---------- classement de la soirée (caché tant qu'aucune partie n'est finie) ----------
+function SoireeCard() {
+  const [s, setS] = useState(() => getSoiree());
+  if (s.games === 0) return null;
+  return (
+    <div className="card soiree-card glass stagger-up">
+      <div className="row">
+        <h2 className="grow">🌙 Soirée en cours</h2>
+        <span className="muted">{s.games} partie{s.games > 1 ? 's' : ''}</span>
+      </div>
+      <div className="col" style={{ gap: 6 }}>
+        {s.players.slice(0, 5).map((p, i) => (
+          <div key={p.key} className="soiree-row" style={cssVars({ '--i': i })}>
+            <b>{i + 1}</b><span className="grow">{i === 0 && '👑 '}{p.name}</span>
+            <small className="muted">{p.wins} victoire{p.wins > 1 ? 's' : ''}</small>
+            <b className="gold">{p.points} pts</b>
+          </div>
+        ))}
+      </div>
+      <div className="row">
+        <span className="spacer" />
+        <button className="btn btn-ghost" onClick={() => { if (confirm('Commencer une nouvelle soirée ? Le classement actuel sera remis à zéro.')) { resetSoiree(); setS(getSoiree()); } }}>Nouvelle soirée</button>
+      </div>
     </div>
   );
 }

@@ -13,6 +13,18 @@ Propriétaire non-développeur → explications simples en français.
   rapidité / podium 5-3-2-1 / premier seulement / fixe. Les mauvaises réponses s'affichent en bulles sur le grand écran.
 - Chaque musique : intro (« Musique 3/20 ») → écoute → fiche de l'œuvre (`revealTime`, la musique continue) → classement toutes les N musiques → podium.
 
+## Fonctions « soirée » (ajoutées le 11/12/2026)
+- Accueil : ⚡ Partie express (10/20/30, buzzer/écrit) + thèmes prêts à jouer (`src/themes.ts`) + carte 🌙 Soirée (`src/soiree.ts`).
+- Réglages : équipes (`teams` 0/2/3/4), manches spéciales (`specials` : double, rapide ×1,35, flash 4 s, bonus artiste ;
+  règles pures dans `src/game/rules.ts`), finale ×3 (`finalTriple`), gage pour le dernier (`gages`, `src/gages.ts`).
+- Sons de buzz par joueur, réactions emoji (`react`), trophées de fin (`src/game/trophies.ts`), télécommande `#/r/<PIN>?k=<clé>`
+  (`src/pages/Remote.tsx`, clé jamais dans PubState).
+- Animations : tokens et classes dans `styles.css`, utilitaires `src/components/fx.tsx` ; `prefers-reduced-motion` respecté.
+- Cloud (`src/cloud.ts`, code Buzzik) : musiques déjà jouées partagées entre PC (`played.json`) ; « ⚠️ Erreur ? » → signalements
+  lus avec `py -3 tools/reports.py` (`--done` pour les effacer), corriger via `.tmp/work/corrections.json`.
+- Volume égalisé : `tools/loudness.py` (lancé par build_bank) → `gain` dans bank.json + extraits trop faibles remontés dans le fichier.
+- `node tests/e2e.mjs [--only=buzzer|ecrit|equipes]` (manches spéciales désactivées dans le test).
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).

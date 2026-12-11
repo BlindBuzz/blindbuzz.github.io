@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CardView, EMOJIS, go, Ring, useClockOffset, useNow } from '../components/common';
+import { CardView, Confetti, EMOJIS, go, Ring, useClockOffset, useNow } from '../components/common';
+import { Burst, CountUp, EmojiRain } from '../components/fx';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { scaled, TEAMS } from '../game/rules';
@@ -152,9 +153,17 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
 
   const lastReact = useRef(0);
   const [reactCool, setReactCool] = useState(false);
-  const react = (e: string) => {
+  // l'emoji touché grossit et s'envole depuis le bouton (6 au maximum à l'écran)
+  const [flyers, setFlyers] = useState<{ id: number; e: string; x: number; y: number }[]>([]);
+  const react = (e: string, from?: HTMLElement) => {
     if (Date.now() - lastReact.current < 800) return;
     lastReact.current = Date.now();
+    if (from) {
+      const r = from.getBoundingClientRect();
+      const id = Date.now();
+      setFlyers((f) => [...f.slice(-5), { id, e, x: r.left + r.width / 2, y: r.top + r.height / 2 }]);
+      window.setTimeout(() => setFlyers((f) => f.filter((x) => x.id !== id)), 1100);
+    }
     setReactCool(true);
     setTimeout(() => setReactCool(false), 800);
     navigator.vibrate?.(20);
@@ -183,10 +192,10 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
       <header className="phone-top" style={pub.teams ? { borderBottom: `4px solid ${TEAMS[mine?.team ?? 0].color}` } : undefined}>
         <span className="pt-me">{pub.teams ? TEAMS[mine?.team ?? 0].emoji : me.emoji} {me.name}</span>
         {pub.phase !== 'lobby' && <span className="pt-idx">{pub.idx + 1}{pub.total ? `/${pub.total}` : ''}</span>}
-        <span className="pt-score">{mine ? <>{mine.score} pts · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
+        <span className="pt-score">{mine ? <><CountUp value={mine.score} /> pts · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
-      <main className="phone-main">
+      <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
         {pub.phase === 'lobby' && (
           <div className="col center">
             <div className="big-emoji pop">{me.emoji}</div>
@@ -208,7 +217,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
         )}
         {pub.phase === 'intro' && (
           <div className="col center">
-            <div className="intro-num small-num zoom-in">{pub.idx + 1}</div>
+            <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
             {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">Prépare-toi…</p>}
           </div>
         )}
@@ -232,7 +241,8 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
         )}
         {pub.phase === 'reveal' && pub.card && (
           <div className="col center">
-            <div className={`my-result pop ${myFound ? 'good' : 'bad'}`}>{myFound ? `✅ +${myFound.pts} pts` : pub.blocked.includes(me.pid) ? '❌ Raté' : '😶 Pas trouvé'}</div>
+            {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', '🎶']} />}
+            <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pts` : pub.blocked.includes(me.pid) ? '❌ Raté' : '😶 Pas trouvé'}</div>
             <CardView card={pub.card} />
           </div>
         )}
@@ -241,7 +251,9 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
         )}
         {pub.phase === 'end' && mine && (
           <div className="col center">
-            <div className="big-emoji pop">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
+            {mine.rank === 1 && <Confetti count={45} />}
+            {(pub.trophies ?? []).some((t) => t.pid === me.pid) && <EmojiRain emojis={(pub.trophies ?? []).filter((t) => t.pid === me.pid).map((t) => t.icon)} count={22} />}
+            <div className="big-emoji fx-good">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
             <h2>{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup> sur {pub.players.length}</h2>
             <p>{mine.score} points · merci d'avoir joué !</p>
             {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
@@ -267,9 +279,10 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
       </main>
       {!(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
         <div className={`react-bar ${pub.mode === 'ecrit' && pub.phase === 'listen' ? 'compact' : ''}`}>
-          {REACTIONS.map((e) => <button key={e} type="button" disabled={reactCool} onClick={() => react(e)}>{e}</button>)}
+          {REACTIONS.map((e) => <button key={e} type="button" disabled={reactCool} onClick={(ev) => react(e, ev.currentTarget)}>{e}</button>)}
         </div>
       )}
+      {flyers.map((f) => <span key={f.id} className="react-fly" style={{ left: f.x, top: f.y }} aria-hidden>{f.e}</span>)}
     </div>
   );
 }
@@ -283,6 +296,7 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
   const blocked = pub.blocked.includes(me.pid);
   const b = pub.buzzer;
   const paused = pub.pausedLeft !== undefined;
+  const [ripples, setRipples] = useState<number[]>([]);
 
   if (pub.phase === 'buzz' && b) {
     const who = pub.players.find((p) => p.pid === b.pid);
@@ -316,14 +330,23 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
   }
 
   if (blocked) {
-    return <div className="col center"><div className="buzzer locked">🔒</div><h2>Bloqué pour cette musique</h2><p className="muted">Les autres peuvent encore buzzer.</p></div>;
+    return <div className="col center"><div className="buzzer locked"><span className="lock-ico">🔒</span></div><h2 className="pop">Bloqué pour cette musique</h2><p className="muted">Les autres peuvent encore buzzer.</p></div>;
   }
   const waiting = sent && Date.now() - sent < 2500;
   return (
     <div className="col center">
-      <button className={`buzzer ${waiting ? 'pressed' : ''}`} disabled={paused || !!waiting} onPointerDown={(e) => { e.preventDefault(); onBuzz(); }}>
-        BUZZ
-      </button>
+      <div className="buzzer-wrap">
+        {ripples.map((r) => <span key={r} className="ripple" aria-hidden />)}
+        <button className={`buzzer ${waiting ? 'pressed' : ''}`} disabled={paused || !!waiting} onPointerDown={(e) => {
+          e.preventDefault();
+          const id = Date.now();
+          setRipples((l) => [...l.slice(-2), id]);
+          window.setTimeout(() => setRipples((l) => l.filter((x) => x !== id)), 800);
+          onBuzz();
+        }}>
+          BUZZ
+        </button>
+      </div>
       <p className="muted">{paused ? 'Pause…' : waiting ? '…' : 'Appuie dès que tu sais !'}</p>
     </div>
   );
@@ -341,7 +364,8 @@ function TypePad({ pub, offset, found, attempts, onGuess }: {
   if (found) {
     return (
       <div className="col center">
-        <div className="my-result good pop">✅ Trouvé ! +{found.pts} pts</div>
+        <Burst fixed x="50%" y="28%" count={34} spread={170} emojis={['⭐', '✨', '🎉']} />
+        <div className="my-result good fx-good">✅ Trouvé ! +{found.pts} pts</div>
         <p className="muted">Attends les autres…</p>
         <Ring left={left} total={pub.dur} size={100} />
       </div>
@@ -355,13 +379,13 @@ function TypePad({ pub, offset, found, attempts, onGuess }: {
         <div className="grow muted small">Le nom du film, de la série, du jeu, du dessin animé…</div>
       </div>
       <form className="type-form" onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { onGuess(t); setText(''); input.current?.focus(); } }}>
-        <input ref={input} className={`input type-input ${last?.v === 'non' ? 'shake' : ''}`} key={last?.gid} value={text} onChange={(e) => setText(e.target.value)}
+        <input ref={input} className={`input type-input ${last?.v === 'non' ? 'fx-bad' : ''}`} key={last?.gid} value={text} onChange={(e) => setText(e.target.value)}
           placeholder="Ta réponse…" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="send" maxLength={60} />
         <button className="btn btn-primary btn-big" disabled={!text.trim() || pub.pausedLeft !== undefined}>Envoyer</button>
       </form>
       <div className="attempts">
         {[...attempts].reverse().slice(0, 6).map((a) => (
-          <div key={a.gid} className={`attempt v-${a.v ?? 'wait'}`}>
+          <div key={`${a.gid}-${a.v ?? 'wait'}`} className={`attempt v-${a.v ?? 'wait'} ${a.v === 'ok' || a.v === 'bonus' ? 'fx-good' : a.v === 'non' ? 'fx-bad' : 'slide-in'}`}>
             <span>{a.v === 'presque' ? '🤏' : a.v === 'non' ? '❌' : a.v === 'ok' ? '✅' : a.v === 'bonus' ? '🎤' : '…'}</span>
             <span className="grow">{a.text}</span>
             {a.v === 'bonus' && <small>{a.pts ? `🎤 Bonus artiste ! +${a.pts}` : '🎤 Bonus déjà pris'}</small>}
