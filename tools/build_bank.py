@@ -325,6 +325,8 @@ def main():
         reg_path.write_text(json.dumps({t['id']: reg[t['id']] for t in tracks}, ensure_ascii=False, indent=0), encoding='utf-8')
         tracks.sort(key=lambda t: (t['category'], norm(t['title'])))
         (BANK / 'bank.json').write_text(json.dumps({'version': 1, 'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'tracks': tracks}, ensure_ascii=False, indent=1), encoding='utf-8')
+        import loudness  # volume égalisé (gain dans bank.json, extraits trop faibles remontés)
+        loudness.run()
 
     cats = {}
     for t in tracks:
