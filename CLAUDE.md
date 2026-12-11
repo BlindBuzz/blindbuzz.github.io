@@ -39,6 +39,9 @@ Construite à partir des vidéos YouTube de blind test de Gabin (`E:\Banque Blin
    - Extrait sans nom de morceau quand l'œuvre en a un nommé : `tools/similar.py` compare le son (chromagramme) ;
      ressemblance ≥ 0,6 = même musique (calibré : aucun couple de morceaux différents au-dessus de 0,53) ; en dessous on ne sait pas →
      doublon par défaut, sauf œuvres de `UNNAMED_IS_OTHER` (Star Wars, Shrek, Mamma Mia…) où c'est le thème principal.
+   - Chansons (`chanson`) : même titre ET même artiste principal, jamais de fusion par préfixe
+     (« Cruel Summer » Bananarama ≠ Taylor Swift ; « Music » ≠ « Music Sounds Better With You »).
+   - Vidéo « DIFFICILE 60 » (vague 2) : la musique joue pendant le compte à rebours → `debut` = début du compte à rebours.
    - Morceaux devinés de mémoire par les sous-agents (vidéos `UNTRUSTED_SONGS`) ignorés.
    - Blancs/compte à rebours au milieu d'un extrait (vidéo des génériques de dessins animés) retirés au découpage.
    - Le lecteur joue l'extrait en boucle (mode écrit : 20 s d'écoute > durée de certains extraits).

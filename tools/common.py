@@ -25,13 +25,22 @@ def slugify(s: str) -> str:
     return s[:60] or 'video'
 
 
-def videos():
-    """[(slug, chemin)] de toutes les vidéos du dossier"""
+def videos(new_only: bool = False):
+    """[(slug, chemin)] des vidéos du dossier, sous-dossiers compris (« vague 1 » = vidéos déjà traitées).
+    new_only : seulement celles à la racine (la nouvelle vague)."""
     out = []
-    for p in sorted(VIDEOS.iterdir()):
-        if p.suffix.lower() in ('.mp4', '.mkv', '.webm', '.mov'):
+    for p in sorted(VIDEOS.iterdir() if new_only else VIDEOS.rglob('*')):
+        if p.is_file() and p.suffix.lower() in ('.mp4', '.mkv', '.webm', '.mov'):
             out.append((slugify(p.stem), p))
     return out
+
+
+def video_by_name(name: str) -> Path:
+    """Chemin d'une vidéo d'après son nom de fichier, où qu'elle soit rangée"""
+    for _, p in videos():
+        if p.name == name:
+            return p
+    return VIDEOS / name
 
 
 def video_by_slug(slug: str) -> Path:

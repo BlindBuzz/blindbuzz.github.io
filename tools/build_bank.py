@@ -18,7 +18,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from common import FFMPEG, ROOT, VIDEOS, WORK, fmt, load_json, slugify
+from common import FFMPEG, ROOT, VIDEOS, WORK, fmt, load_json, slugify, video_by_name, videos
 from similar import fingerprint, similarity
 
 BANK = ROOT / 'public' / 'bank'
@@ -83,6 +83,8 @@ def same_work(a: str, b: str) -> bool:
     """« Harry Potter » = « Harry Potter à l'école des sorciers » ; mais « Dragon Ball » ≠ « Dragon Ball Z », « Toy Story » ≠ « Toy Story 2 »"""
     if a == b:
         return True
+    if ' @ ' in a or ' @ ' in b:  # chansons : titre et artiste exacts
+        return False
     short, long_ = sorted((a, b), key=len)
     if short in NOT_SAME or len(short) < 4 or not long_.startswith(short + ' '):
         return False
@@ -100,14 +102,14 @@ def accept_song(song: str | None) -> bool:
 
 
 def load_all():
-    order = [slugify(p.stem) for p in sorted(VIDEOS.iterdir())]
+    order = [s for s, _ in videos()]
     items = []
     for d in sorted(WORK.iterdir(), key=lambda p: order.index(p.name) if p.name in order else 999):
         data = load_json(d / 'extraits.json')
         if not data:
             continue
         info = load_json(d / 'info.json', {})
-        video = VIDEOS / info.get('file', data.get('video', ''))
+        video = video_by_name(info.get('file', data.get('video', '')))
         for e in data.get('extraits', []):
             items.append(clean({**e, '_slug': d.name, '_video': video, '_crop': data.get('cover_crop')}))
     return items
@@ -195,6 +197,10 @@ def main():
         wk = norm(e.get('titre'))
         if not wk:
             continue
+        if e['categorie'] == 'chanson':
+            # chanson : même titre ET même artiste principal (« Cruel Summer » Bananarama ≠ Taylor Swift), pas de fusion par préfixe
+            lead = norm(re.split(r',|&|/|\b(?:feat|ft|featuring|et|and|x|vs)\b', (e.get('artiste') or '').lower())[0])
+            wk = f'{wk} @ {lead}'
         for i, (k, cat, g) in enumerate(groups):
             if cat == e['categorie'] and same_work(k, wk):
                 g.append(e)
@@ -269,6 +275,9 @@ def main():
                 'themes': len(themes) if multi else None,
                 'source': {'video': best['_video'].name, 'at': float(best['debut'])},
             }
+            # chanson : on accepte aussi l'interprète comme réponse (« Michael Jackson » pour « Billie Jean »)
+            if t['category'] == 'chanson' and t.get('artist') and norm(t['artist']) not in [norm(a) for a in (t['aliases'] or [])]:
+                t['aliases'] = [*(t['aliases'] or []), t['artist']]
             if accept_song(t['song']) and norm(t['song']) != norm(t['title']):
                 t['acceptSong'] = True
             if best.get('confiance') != 'sure':

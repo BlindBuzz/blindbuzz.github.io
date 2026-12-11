@@ -33,6 +33,6 @@ def run(slug, path):
 
 if __name__ == '__main__':
     want = set(sys.argv[1:])
-    for slug, path in videos():
+    for slug, path in videos(new_only=not want):
         if not want or slug in want:
             run(slug, path)

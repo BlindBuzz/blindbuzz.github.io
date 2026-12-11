@@ -53,6 +53,10 @@ Les vignettes (1 image par seconde) et le volume sonore sont déjà extraits dan
 - `titre` : L'ŒUVRE, sous son titre français usuel en France (« Retour vers le futur », « La Reine des neiges »,
   « Breaking Bad »). Exceptions : pour une chanson (tube) = le titre de la chanson ; pour une pub = la marque ;
   pour une émission = son nom.
+- **Vidéo de chansons (tubes)** : `titre` = titre de la chanson tel qu'écrit (« Billie Jean »), `artiste` = interprète
+  (OBLIGATOIRE, « Michael Jackson »), `annee` = année de la chanson, `categorie` = `chanson`, `morceau` vide, `saga` vide.
+  N'ajoute pas l'artiste dans `alias` (le site l'accepte déjà). Une chanson d'un film/dessin animé présentée comme
+  un tube reste `chanson` ; présentée comme « le film » → l'œuvre.
 - `morceau` : le nom du morceau s'il est écrit ou si tu en es sûr (« Hakuna Matata », « Cantina Band », « Thème principal »,
   « Générique de début », « Opening 1 »). Très important : il sert à distinguer deux extraits d'une même œuvre.
   Sinon laisse vide.
