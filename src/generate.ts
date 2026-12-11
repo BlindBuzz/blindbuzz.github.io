@@ -1,3 +1,4 @@
+import { pushPlayed } from './cloud';
 import { CATEGORIES, normalize } from './bank';
 import type { Category, Difficulty, Filters, Track } from './types';
 
@@ -121,6 +122,7 @@ export function markPlayed(ids: string[]) {
   const now = Date.now();
   for (const id of ids) m[id] = now;
   try { localStorage.setItem(PLAYED, JSON.stringify(m)); } catch { /* plein */ }
+  pushPlayed(ids);
 }
 
 /** Évite deux extraits de la même saga (ou de la même œuvre) d'affilée */

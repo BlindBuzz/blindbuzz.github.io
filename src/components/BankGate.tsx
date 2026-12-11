@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { freshLinks, getCode, loadBank, setCode, type BankState } from '../bank';
+import { pullPlayed } from '../cloud';
 
 /** Pages de l'animateur : on attend la banque ; sur le site en ligne, elle demande le code Buzzik la première fois. */
 export function BankGate({ children }: { children: ReactNode }) {
@@ -7,6 +8,8 @@ export function BankGate({ children }: { children: ReactNode }) {
   const [code, setCodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { void freshLinks().then(() => loadBank()).then(setState); }, []);
+  // banque ouverte : on récupère les musiques déjà jouées sur les autres ordinateurs (une fois par chargement de page)
+  useEffect(() => { if (state && !state.locked) void pullPlayed(); }, [state]);
 
   if (!state) return <Center><p className="muted">Chargement de la banque…</p></Center>;
   if (!state.locked) return <>{children}</>;

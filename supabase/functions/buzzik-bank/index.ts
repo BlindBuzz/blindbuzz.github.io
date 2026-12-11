@@ -2,7 +2,10 @@
 // Personne ne peut lire le bucket directement (aucune règle d'accès : seule la clé de service, ici, y accède).
 // - action « bank »  (code Buzzik, tapé une fois sur le grand écran) : renvoie bank.json + des liens temporaires (24 h)
 //   vers chaque musique et jaquette.
+// - actions « played-get », « played-add » (code Buzzik) : musiques déjà jouées, partagées entre les ordinateurs (played.json).
+// - action « report » (code Buzzik) : signaler une erreur dans une fiche (reports/<horodatage>-<hasard>.json, 300 au plus).
 // - actions « list », « upload », « remove » (code administrateur, seulement pour tools/upload_bank.py) : envoyer la banque.
+//   « reports », « reports-done » (code administrateur, tools/reports.py) : lire puis effacer les signalements.
 // Secrets du projet : BUZZIK_CODE et BUZZIK_ADMIN (supabase secrets set …). Jamais dans le code ni dans le dépôt.
 // Déploiement : supabase functions deploy buzzik-bank --project-ref vvsmienmspftdzqykhnt --no-verify-jwt --use-api
 
@@ -75,6 +78,26 @@ async function listAll(prefix: string): Promise<{ name: string; size: number }[]
   }
 }
 
+const ID = /^[a-z0-9-]{1,120}$/;
+const REPORT = /^reports\/[0-9]{13}-[0-9a-f]{8}\.json$/;
+
+async function readPlayed(): Promise<Record<string, number>> {
+  const r = await storage(`/object/${BUCKET}/played.json`, { method: "GET" });
+  if (!r || !r.ok) { await r?.body?.cancel(); return {}; }
+  try {
+    const d = await r.json();
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(d ?? {})) if (ID.test(k) && typeof v === "number") out[k] = v;
+    return out;
+  } catch { return {}; }
+}
+
+async function writeJson(path: string, data: unknown) {
+  const r = await storage(`/object/${BUCKET}/${path}`, { method: "POST", headers: { "x-upsert": "true", "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  if (!r || !r.ok) throw new Error("écriture impossible");
+  await r.body?.cancel();
+}
+
 Deno.serve(async (req) => {
   const h = { ...cors(req), "Content-Type": "application/json" };
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: h });
@@ -103,12 +126,54 @@ Deno.serve(async (req) => {
       return reply(200, { bank, urls, expires: Date.now() + LINK_SECONDS * 1000 });
     }
 
+    // ---- petites données partagées entre les ordinateurs des joueurs (code Buzzik) ----
+    if (action === "played-get" || action === "played-add" || action === "report") {
+      if (!(await same(code, Deno.env.get("BUZZIK_CODE")))) {
+        await new Promise((r) => setTimeout(r, 800));
+        return reply(401, { error: "code" });
+      }
+      if (action === "played-get") return reply(200, { played: await readPlayed() });
+      if (action === "played-add") {
+        const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        if (!ids.length || ids.length > 200 || ids.some((id) => !ID.test(id))) return reply(400, { error: "ids refusés" });
+        const played = await readPlayed();
+        const now = Date.now();
+        for (const id of ids) played[id] = now;
+        // on garde les 5000 plus récents (la banque en compte ~1600)
+        const kept = Object.fromEntries(Object.entries(played).sort((a, b) => b[1] - a[1]).slice(0, 5000));
+        await writeJson("played.json", kept);
+        return reply(200, { ok: true });
+      }
+      // report : une fiche erronée signalée depuis un grand écran
+      const id = String(body.id ?? "");
+      const text = String(body.text ?? "").slice(0, 300);
+      if (!ID.test(id)) return reply(400, { error: "id refusé" });
+      if ((await listAll("reports/")).length >= 300) return reply(429, { error: "trop de signalements en attente" });
+      await writeJson(`reports/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.json`, { id, text, at: new Date().toISOString() });
+      return reply(200, { ok: true });
+    }
+
     // ---- envoi de la banque (outil du PC de Gabin) ----
     if (Deno.env.get("BUZZIK_ADMIN") === Deno.env.get("BUZZIK_CODE") || !(await same(code, Deno.env.get("BUZZIK_ADMIN")))) {
       await new Promise((r) => setTimeout(r, 800));
       return reply(401, { error: "code" });
     }
     const paths: string[] = Array.isArray(body.paths) ? body.paths.map(String) : [];
+    // signalements (tools/reports.py) : lire tout, puis effacer ceux qui sont traités
+    if (action === "reports") {
+      const out = [];
+      for (const f of await listAll("reports/")) {
+        const r = await storage(`/object/${BUCKET}/${f.name}`, { method: "GET" });
+        if (r && r.ok) out.push({ path: f.name, ...(await r.json().catch(() => ({}))) }); else await r?.body?.cancel();
+      }
+      return reply(200, { reports: out });
+    }
+    if (action === "reports-done") {
+      if (!paths.length || paths.length > 300 || paths.some((p) => !REPORT.test(p))) return reply(400, { error: "chemins refusés" });
+      const r = await storage(`/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: paths }) });
+      if (!r || !r.ok) return reply(500, { error: "suppression impossible" });
+      return reply(200, { removed: paths.length });
+    }
     if (paths.length > 500 || paths.some((p) => !SAFE.test(p))) return reply(400, { error: "chemins refusés" });
     if (action === "list") {
       const files = [...(await listAll("audio/")), ...(await listAll("covers/")), ...(await listAll("")).filter((f) => f.name === "bank.json")];

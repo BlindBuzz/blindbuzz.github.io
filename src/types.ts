@@ -23,6 +23,8 @@ export interface Track {
   tags?: string[];
   /** Fichier audio de l'extrait, relatif à bank/ (ex. « audio/roi-lion.mp3 ») */
   audio: string;
+  /** Volume relatif (0..1) pour que toutes les musiques sonnent aussi fort : multiplié au volume général (absent = 1) */
+  gain?: number;
   /** Début de l'écoute dans le fichier, en secondes (0 par défaut) */
   start?: number;
   /** Affiche / jaquette, relative à bank/ (ex. « covers/roi-lion.jpg ») */
