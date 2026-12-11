@@ -18,13 +18,17 @@ async function call<T>(action: string, extra: Record<string, unknown>): Promise<
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key },
       body: JSON.stringify({ action, code, ...extra }),
+      keepalive: true, // part même si l'onglet se ferme (≤ 64 Ko : 200 identifiants ≈ 25 Ko)
     });
     return r.ok ? ((await r.json()) as T) : null;
   } catch { return null; }
 }
 
 function localPlayed(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(PLAYED) || '{}'); } catch { return {}; }
+  try {
+    const d = JSON.parse(localStorage.getItem(PLAYED) || '{}');
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
 }
 
 /** Au chargement de la banque : on récupère ce qui a été joué ailleurs et on le mélange à l'historique de ce navigateur */
@@ -45,13 +49,17 @@ export function pushPlayed(ids: string[]) {
   timer = window.setTimeout(flush, 20_000);
 }
 async function flush() {
+  if (timer) clearTimeout(timer);
   timer = 0;
   const ids = [...new Set(queue)].slice(0, 200);
   queue = queue.filter((id) => !ids.includes(id));
-  if (ids.length) await call('played-add', { ids });
-  if (queue.length) timer = window.setTimeout(flush, 20_000);
+  if (ids.length && !(await call('played-add', { ids }))) queue = [...ids, ...queue].slice(0, 1000); // échec : on réessaiera
+  if (queue.length && !timer) timer = window.setTimeout(flush, 20_000);
 }
-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (queue.length) void flush(); });
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && queue.length) void flush(); });
+  window.addEventListener('pagehide', () => { if (queue.length) void flush(); });
+}
 
 /** Signaler une erreur dans la fiche d'une musique (mauvais titre, mauvaise année, son coupé…). true = bien reçu */
 export async function reportTrack(trackId: string, text: string): Promise<boolean> {

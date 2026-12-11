@@ -115,7 +115,10 @@ export function shuffle<T>(a: T[]): T[] {
 // ---------- Mémoire des extraits déjà joués (pour varier d'une partie à l'autre) ----------
 const PLAYED = 'buzzik.played';
 function playedMap(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(PLAYED) || '{}'); } catch { return {}; }
+  try {
+    const d = JSON.parse(localStorage.getItem(PLAYED) || '{}');
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
 }
 export function markPlayed(ids: string[]) {
   const m = playedMap();

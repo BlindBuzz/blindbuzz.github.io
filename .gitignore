@@ -6,3 +6,4 @@ dist
 public/bank
 __pycache__
 supabase/.temp
+.claude/

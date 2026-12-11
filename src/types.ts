@@ -82,6 +82,14 @@ export interface GameSettings {
   scoresEvery: number;
   /** Volume de la musique 0..1 */
   volume: number;
+  /** Équipes : 0 = chacun pour soi, sinon 2 à 4 équipes (Rouge, Bleu, Vert, Jaune) */
+  teams: 0 | 2 | 3 | 4;
+  /** Manches spéciales tirées au sort (points doublés, musique accélérée, extrait éclair, bonus artiste) */
+  specials: boolean;
+  /** La dernière musique d'une partie rapporte ×3 */
+  finalTriple: boolean;
+  /** Un gage pour le dernier à la fin */
+  gages: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -96,6 +104,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showWrong: true,
   scoresEvery: 10,
   volume: 0.9,
+  teams: 0,
+  specials: true,
+  finalTriple: true,
+  gages: true,
 };
 
 /** Durée d'écoute conseillée quand on change de mode */

@@ -1,8 +1,14 @@
 import { acceptedAnswers, bankUrl, checkAnswer, normalize } from '../bank';
+import { reportTrack } from '../cloud';
+import { pickGage } from '../gages';
 import { markPlayed, pickTracks } from '../generate';
-import type { Card, Msg, Phase, PubState, PubWrong, Verdict } from '../net/protocol';
+import type { Card, Msg, Phase, PubGage, PubState, PubWrong, RemoteCmd, SpecialKind, Verdict } from '../net/protocol';
+import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
-import type { BlindTest, GameSettings, Track } from '../types';
+import { addGame } from '../soiree';
+import { DEFAULT_SETTINGS, type BlindTest, type Category, type GameSettings, type Track } from '../types';
+import { artistParts, balanceTeams, bonusPoints, leastFilledTeam, pickSpecial, scaled, specialMult, teamTotals, TEAMS, FLASH_MS } from './rules';
+import { computeTrophies, type Trophy } from './trophies';
 
 /**
  * Moteur de la partie, côté grand écran (il fait autorité : c'est lui qui décide qui a buzzé le premier,
@@ -22,9 +28,19 @@ const JUDGE_MS = 25000;
 const ONLINE_MS = 12000;
 const RECLAIM_MS = 8000;
 const GUESS_COOLDOWN = 700;
+const REACT_COOLDOWN = 800;
+const SPECIAL_INTRO_MS = 1600;
 
-interface PlayerS { pid: string; name: string; emoji: string; score: number; lastSeen: number; joinedAt: number }
-interface Found { pid: string; pts: number }
+const newKey = () => {
+  const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const r = new Uint8Array(16);
+  crypto.getRandomValues(r);
+  return Array.from(r, (n) => a[n % a.length]).join('');
+};
+
+interface PlayerS { pid: string; name: string; emoji: string; score: number; lastSeen: number; joinedAt: number; team?: number }
+interface Found { pid: string; pts: number; /** ms depuis le début de l'écoute */ ms?: number }
+interface RoundHist { trackId: string; category?: Category; found: Found[]; missed?: string[]; wrongs?: { pid: string; text: string; close: boolean }[] }
 
 interface GameS {
   pin: string;
@@ -43,9 +59,22 @@ interface GameS {
   found: Found[];
   wrongs: PubWrong[];
   /** historique : qui a trouvé quoi (pour le récapitulatif) */
-  history: { trackId: string; found: Found[] }[];
+  history: RoundHist[];
   /** l'audio doit (re)partir du début de l'extrait : change à chaque nouvelle musique */
   roundId: number;
+  /** manche spéciale de la musique en cours */
+  special?: SpecialKind;
+  /** clé de la télécommande (jamais dans l'état public) */
+  remoteKey: string;
+  /** temps d'écoute déjà écoulé (ms) hors segment en cours, et début du segment en cours */
+  elapsedBase?: number;
+  segStart?: number;
+  /** joueurs qui ont déjà touché le bonus artiste sur cette musique */
+  bonused?: string[];
+  trophies?: Trophy[];
+  gage?: PubGage;
+  /** la partie a déjà été ajoutée au classement de la soirée */
+  recorded?: boolean;
 }
 
 export interface HostView {
@@ -68,8 +97,14 @@ export class HostGame {
   private lastGuess = new Map<string, number>();
   private wrongId = 0;
   private listeners = new Set<(v: HostView) => void>();
-  /** effets sonores demandés à l'écran (buzz, bonne réponse…) */
-  onSfx: (kind: 'buzz' | 'good' | 'bad' | 'found' | 'tick' | 'join') => void = () => {};
+  private lastReact = new Map<string, number>();
+  private remotes = new Set<string>();
+  /** réglages complétés par les valeurs par défaut (anciens blind tests, anciennes sauvegardes) */
+  private cfg: GameSettings;
+  /** effets sonores demandés à l'écran (buzz, bonne réponse…) ; `pid` = qui a buzzé */
+  onSfx: (kind: 'buzz' | 'good' | 'bad' | 'found' | 'tick' | 'join', pid?: string) => void = () => {};
+  /** réaction emoji d'un joueur (flotte à l'écran) */
+  onReact: (pid: string, emoji: string) => void = () => {};
 
   constructor(
     public test: BlindTest,
@@ -77,13 +112,19 @@ export class HostGame {
     private bank: Track[],
     opts: { pin: string; local: boolean; trackIds: string[]; restore?: GameS },
   ) {
+    this.cfg = { ...DEFAULT_SETTINGS, ...test.settings };
     this.s = opts.restore ?? {
       pin: opts.pin, local: opts.local, phase: 'lobby', idx: 0, trackIds: opts.trackIds, players: [],
-      deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0,
+      deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0, remoteKey: newKey(),
     };
     if (opts.restore) {
+      // sauvegardes d'avant les équipes / la télécommande : valeurs par défaut
+      this.s.remoteKey ||= newKey();
+      this.s.history ??= [];
+      if (this.cfg.teams) for (const p of this.s.players) if (p.team === undefined || p.team >= this.cfg.teams) p.team = this.nextTeam();
       // après un rechargement : on reprend en pause, l'animateur relance quand il est prêt
       if (this.s.phase !== 'lobby' && this.s.phase !== 'end' && this.s.pausedLeft === undefined) {
+        this.fold();
         this.s.pausedLeft = Math.max(0, this.s.deadline - Date.now());
       }
     }
@@ -94,8 +135,10 @@ export class HostGame {
     this.beat = window.setInterval(() => this.broadcast(), 3000);
   }
 
-  get settings(): GameSettings { return this.test.settings; }
+  get settings(): GameSettings { return this.cfg; }
   get state() { return this.s; }
+  /** adresse de la télécommande : seulement pour l'écran de l'animateur */
+  get remoteKey() { return this.s.remoteKey; }
   track(i = this.s.idx): Track | undefined { return this.byId.get(this.s.trackIds[i]); }
 
   subscribe(cb: (v: HostView) => void) {
@@ -125,7 +168,16 @@ export class HostGame {
       pid: p.pid, name: p.name, emoji: p.emoji, score: p.score,
       rank: 1 + sorted.filter((q) => q.score > p.score).length,
       on: now - p.lastSeen < ONLINE_MS,
+      team: this.cfg.teams ? p.team ?? 0 : undefined,
     }));
+  }
+
+  /** équipe la moins remplie */
+  private nextTeam(): number {
+    const n = this.cfg.teams || 1;
+    const counts = Array.from({ length: n }, () => 0);
+    for (const p of this.s.players) if (p.team !== undefined && counts[p.team] !== undefined) counts[p.team]++;
+    return leastFilledTeam(counts);
   }
 
   pub(): PubState {
@@ -135,9 +187,12 @@ export class HostGame {
       pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx,
       total: this.test.infinite ? 0 : s.trackIds.length,
       now: Date.now(), deadline: s.deadline, dur: s.dur, pausedLeft: s.pausedLeft,
-      players: this.ranked(), blocked: s.blocked, buzzer: s.buzzer, found: s.found, wrongs: s.wrongs,
+      players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
+      blocked: s.blocked, buzzer: s.buzzer, found: s.found.map((f) => ({ pid: f.pid, pts: f.pts })), wrongs: s.wrongs,
       card: s.phase === 'reveal' ? this.card(this.track()) : undefined,
       rules: { pointsRight: st.pointsRight, pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
+      trophies: s.phase === 'end' ? s.trophies : undefined,
+      gage: s.phase === 'end' ? s.gage : undefined,
     };
   }
 
@@ -188,29 +243,61 @@ export class HostGame {
     if (!this.s.trackIds.length) return;
     this.s.idx = 0;
     this.s.history = [];
+    this.s.special = undefined;
+    this.s.trophies = undefined;
+    this.s.gage = undefined;
+    this.s.recorded = false;
     this.s.players.forEach((p) => { p.score = 0; });
     this.beginRound();
   }
 
   private beginRound() {
-    this.s.blocked = [];
-    this.s.buzzer = undefined;
-    this.s.found = [];
-    this.s.wrongs = [];
-    this.s.roundId++;
+    const s = this.s;
+    s.blocked = [];
+    s.buzzer = undefined;
+    s.found = [];
+    s.wrongs = [];
+    s.bonused = [];
+    s.roundId++;
     this.lastGuess.clear();
-    this.setPhase('intro', INTRO_MS);
+    s.special = pickSpecial({
+      idx: s.idx, total: this.test.infinite ? 0 : s.trackIds.length, prevSpecial: !!s.special,
+      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple,
+    });
+    this.setPhase('intro', INTRO_MS + (s.special ? SPECIAL_INTRO_MS : 0));
+    this.pushRemoteInfo();
   }
 
   private startListening() {
+    this.s.elapsedBase = 0;
+    this.s.segStart = Date.now();
     this.setPhase('listen', this.settings.listenTime * 1000);
   }
+
+  /** temps d'écoute écoulé sur cette musique (ms) : sert aux trophées et à l'extrait éclair */
+  elapsedMs(): number {
+    const s = this.s;
+    let e = s.elapsedBase ?? 0;
+    if (s.phase === 'listen' && s.pausedLeft === undefined && s.segStart) e += Date.now() - s.segStart;
+    return e;
+  }
+  /** fige le temps écoulé (avant une pause ou un buzz) */
+  private fold() {
+    this.s.elapsedBase = this.elapsedMs();
+    this.s.segStart = 0;
+  }
+  /** l'extrait éclair est terminé : la musique ne doit plus jouer pendant l'écoute */
+  get flashOver(): boolean { return this.s.special === 'flash' && this.elapsedMs() >= FLASH_MS; }
 
   private reveal() {
     this.s.buzzer = undefined;
     const t = this.track();
     if (t) {
-      this.s.history.push({ trackId: t.id, found: [...this.s.found] });
+      this.s.history.push({
+        trackId: t.id, category: t.category, found: [...this.s.found],
+        missed: this.settings.mode === 'buzzer' ? [...this.s.blocked] : [],
+        wrongs: this.s.wrongs.map((w) => ({ pid: w.pid, text: w.text, close: w.close })),
+      });
       markPlayed([t.id]);
     }
     this.onSfx(this.s.found.length ? 'found' : 'bad');
@@ -230,7 +317,7 @@ export class HostGame {
   private afterReveal() {
     const last = this.s.idx + 1 >= this.s.trackIds.length;
     if (last && this.test.infinite) this.refill();
-    if (this.s.idx + 1 >= this.s.trackIds.length) return this.setPhase('end', 0);
+    if (this.s.idx + 1 >= this.s.trackIds.length) return this.finish();
     const every = this.settings.scoresEvery;
     if (every > 0 && (this.s.idx + 1) % every === 0 && this.s.phase !== 'scores') return this.setPhase('scores', SCORES_MS);
     this.s.idx++;
@@ -261,9 +348,11 @@ export class HostGame {
     const s = this.s;
     if (s.phase === 'lobby' || s.phase === 'end') return;
     if (s.pausedLeft === undefined) {
+      this.fold();
       s.pausedLeft = Math.max(0, s.deadline - Date.now());
       if (s.buzzer) s.buzzer = { ...s.buzzer, deadline: s.buzzer.deadline + 3600_000 };
     } else {
+      if (s.phase === 'listen') s.segStart = Date.now();
       s.deadline = Date.now() + s.pausedLeft;
       if (s.buzzer) s.buzzer = { ...s.buzzer, deadline: Date.now() + (s.buzzer.stage === 'speak' ? this.settings.answerTime * 1000 : JUDGE_MS) };
       s.pausedLeft = undefined;
@@ -271,6 +360,8 @@ export class HostGame {
     this.changed();
   }
   get paused() { return this.s.pausedLeft !== undefined; }
+  /** met en pause / relance explicitement (formulaire « Erreur ? », télécommande) */
+  setPaused(p: boolean) { if (p !== this.paused) this.togglePause(); }
 
   /** Passer : pendant l'écoute -> révélation ; ailleurs -> étape suivante */
   skip() {
@@ -291,12 +382,67 @@ export class HostGame {
     this.changed();
   }
 
-  endGame() { this.s.pausedLeft = undefined; this.setPhase('end', 0); }
+  endGame() {
+    if (this.s.phase === 'end') return;
+    this.s.pausedLeft = undefined;
+    this.finish();
+  }
+
+  /** Fin de partie : trophées, gage, classement de la soirée */
+  private finish() {
+    const s = this.s;
+    this.setPhase('end', 0);
+    const players = this.ranked();
+    s.trophies = computeTrophies(
+      s.history.map((h) => ({ category: h.category ?? 'autre', found: h.found.map((f) => ({ pid: f.pid, pts: f.pts, ms: f.ms ?? 0 })), missed: h.missed ?? [], wrongs: h.wrongs ?? [] })),
+      players,
+    );
+    s.gage = this.makeGage();
+    if (!s.recorded && s.history.length) {
+      s.recorded = true;
+      try { addGame(players.map((p) => ({ name: p.name, score: p.score }))); } catch { /* stockage indisponible */ }
+    }
+  }
+
+  /** Gage pour le dernier (ou l'équipe dernière) ; `prev` = tirage précédent (on en change) */
+  private makeGage(prev?: PubGage): PubGage | undefined {
+    if (!this.settings.gages) return undefined;
+    const players = this.ranked();
+    let pids: string[] = [];
+    let label = '';
+    if (this.settings.teams) {
+      const tt = teamTotals(players, this.settings.teams).filter((t) => t.members > 0);
+      if (tt.length < 2 || tt[tt.length - 1].score === tt[0].score) return undefined;
+      const last = tt.filter((t) => t.score === tt[tt.length - 1].score);
+      pids = players.filter((p) => last.some((t) => t.team === p.team)).map((p) => p.pid);
+      label = last.map((t) => `l'équipe ${TEAMS[t.team].name} ${TEAMS[t.team].emoji}`).join(' et ');
+    } else {
+      if (players.length < 2) return undefined;
+      const min = Math.min(...players.map((p) => p.score));
+      if (min === Math.max(...players.map((p) => p.score))) return undefined;
+      const last = players.filter((p) => p.score === min);
+      pids = last.map((p) => p.pid);
+      label = last.map((p) => p.name).join(' et ');
+    }
+    const text = pickGage(undefined, prev?.text);
+    if (!text) return undefined;
+    return { seq: (prev?.seq ?? 0) + 1, text, pids, label };
+  }
+
+  rerollGage() {
+    if (this.s.phase !== 'end') return;
+    this.s.gage = this.makeGage(this.s.gage) ?? this.s.gage;
+    this.changed();
+  }
 
   backToLobby() {
     this.s.idx = 0;
     this.s.players.forEach((p) => { p.score = 0; });
     this.s.history = [];
+    this.s.special = undefined;
+    this.s.trophies = undefined;
+    this.s.gage = undefined;
+    this.s.recorded = false;
     this.s.found = [];
     this.s.wrongs = [];
     this.s.blocked = [];
@@ -322,8 +468,9 @@ export class HostGame {
     if (this.settings.mode !== 'buzzer' || s.phase !== 'listen' || s.pausedLeft !== undefined) return;
     if (s.blocked.includes(pid) || !s.players.some((p) => p.pid === pid)) return;
     s.listenLeft = Math.max(0, s.deadline - Date.now());
+    this.fold();
     s.buzzer = { pid, stage: 'speak', deadline: Date.now() + this.settings.answerTime * 1000 };
-    this.onSfx('buzz');
+    this.onSfx('buzz', pid);
     this.setPhase('buzz', 0);
   }
 
@@ -338,24 +485,26 @@ export class HostGame {
   }
 
   /** Verdict (donné par le joueur sur son téléphone, ou par l'animateur à sa place) */
-  judge(pid: string, ok: boolean) {
+  judge(pid: string, ok: boolean, plus = false) {
     const s = this.s;
     if (s.phase !== 'buzz' || !s.buzzer || s.buzzer.pid !== pid) return;
     const p = s.players.find((x) => x.pid === pid);
     if (ok) {
-      const pts = this.settings.pointsRight;
+      // « ✅ + artiste » (manche bonus) : 1 point de plus ; tout est multiplié par la manche spéciale
+      const pts = scaled(this.settings.pointsRight + (plus && s.special === 'bonus' ? 1 : 0), s.special);
       if (p) p.score += pts;
-      s.found = [{ pid, pts }];
+      s.found = [{ pid, pts, ms: this.elapsedMs() }];
       this.onSfx('good');
       return this.reveal();
     }
-    if (p) p.score += this.settings.pointsWrong;
+    if (p) p.score += scaled(this.settings.pointsWrong, s.special);
     s.blocked = [...s.blocked, pid];
     s.buzzer = undefined;
     this.onSfx('bad');
     const now = Date.now();
     const left = s.players.filter((x) => now - x.lastSeen < ONLINE_MS && !s.blocked.includes(x.pid));
     if (!left.length) return this.reveal();
+    this.s.segStart = now;
     this.setPhase('listen', Math.max(4000, s.listenLeft));
     this.s.dur = this.settings.listenTime * 1000;
   }
@@ -389,9 +538,9 @@ export class HostGame {
     const v = checkAnswer(clean, acceptedAnswers(t));
     if (v === 'ok') {
       const frac = s.dur ? Math.max(0, (s.deadline - now) / s.dur) : 0;
-      const pts = this.points(s.found.length, frac);
+      const pts = scaled(this.points(s.found.length, frac), s.special);
       p.score += pts;
-      s.found = [...s.found, { pid, pts }];
+      s.found = [...s.found, { pid, pts, ms: this.elapsedMs() }];
       reply('ok', pts);
       this.onSfx('good');
       // tout le monde (connecté) a trouvé : on révèle sans attendre
@@ -402,6 +551,23 @@ export class HostGame {
       this.changed();
       return;
     }
+    // manche « bonus artiste » : l'artiste ou l'année exacte rapporte un bonus (une fois par joueur), sans donner le titre
+    if (s.special === 'bonus' && t.artist) {
+      const parts = artistParts(t.artist);
+      const artistOk = checkAnswer(clean, acceptedAnswers({ title: parts[0], aliases: parts.slice(1) })) === 'ok';
+      const yearOk = t.year !== undefined && /^\d{4}$/.test(clean) && Number(clean) === t.year;
+      if (artistOk || yearOk) {
+        const done = (s.bonused ??= []).includes(pid);
+        if (done) return reply('bonus', 0);
+        const pts = bonusPoints(this.settings.typedScoring === 'podium' ? 5 : this.settings.maxPoints, s.special);
+        p.score += pts;
+        s.bonused.push(pid);
+        reply('bonus', pts);
+        this.onSfx('found');
+        this.changed();
+        return;
+      }
+    }
     reply(v);
     if (normalize(clean)) {
       s.wrongs = [...s.wrongs, { id: ++this.wrongId, pid, text: clean, close: v === 'presque' }].slice(-14);
@@ -411,8 +577,54 @@ export class HostGame {
 
   // ---------- messages des téléphones ----------
 
+  // ---------- télécommande ----------
+
+  shuffleTeams() {
+    if (!this.settings.teams || this.s.phase !== 'lobby') return;
+    const map = balanceTeams(this.s.players.map((p) => p.pid), this.settings.teams);
+    this.s.players.forEach((p) => { p.team = map[p.pid]; });
+    this.changed();
+  }
+
+  /** Infos privées pour la télécommande (la réponse de la musique en cours) */
+  private sendRemoteInfo(to: string) {
+    const t = this.s.phase === 'lobby' || this.s.phase === 'end' ? undefined : this.track();
+    this.t.send({ t: 'remote-info', to, title: t?.title ?? '', song: t?.song, artist: t?.artist, trackId: t?.id });
+  }
+  private pushRemoteInfo() { this.remotes.forEach((rid) => this.sendRemoteInfo(rid)); }
+
+  private onRemote(cmd: RemoteCmd) {
+    const s = this.s;
+    switch (cmd) {
+      case 'start': if (s.phase === 'lobby' && s.players.length) this.start(); break;
+      case 'pause': this.togglePause(); break;
+      case 'skip': this.skip(); break;
+      case 'more': this.moreTime(10); break;
+      case 'ok': if (s.buzzer) this.judge(s.buzzer.pid, true); break;
+      case 'okplus': if (s.buzzer) this.judge(s.buzzer.pid, true, true); break;
+      case 'no': if (s.buzzer) this.judge(s.buzzer.pid, false); break;
+      case 'end': this.endGame(); break;
+      case 'shuffle-teams': this.shuffleTeams(); break;
+    }
+  }
+
+  private onReactMsg(pid: string, e: string) {
+    if (!REACTIONS.includes(e) || !this.s.players.some((p) => p.pid === pid)) return;
+    const now = Date.now();
+    if (now - (this.lastReact.get(pid) ?? 0) < REACT_COOLDOWN) return;
+    this.lastReact.set(pid, now);
+    this.onReact(pid, e);
+  }
+
   private onMsg(m: Msg) {
     const s = this.s;
+    if (m.t === 'remote' || m.t === 'remote-hello' || m.t === 'remote-report') {
+      if (typeof m.key !== 'string' || m.key !== s.remoteKey) return;
+      if (m.t === 'remote') this.onRemote(m.cmd);
+      else if (m.t === 'remote-hello') { const rid = String(m.rid).slice(0, 40); this.remotes.add(rid); this.t.send({ t: 'state', s: this.pub() }); this.sendRemoteInfo(rid); }
+      else { const id = this.track()?.id; if (id && s.phase !== 'lobby') void reportTrack(id, String(m.text ?? '').slice(0, 300)); }
+      return;
+    }
     if (!('pid' in m)) return;
     const now = Date.now();
     const p = s.players.find((x) => x.pid === m.pid);
@@ -435,7 +647,7 @@ export class HostGame {
         }
         let finalName = name;
         for (let i = 2; s.players.some((x) => normalize(x.name) === normalize(finalName)); i++) finalName = `${name} ${i}`;
-        s.players.push({ pid: m.pid, name: finalName, emoji: m.emoji, score: 0, lastSeen: now, joinedAt: now });
+        s.players.push({ pid: m.pid, name: finalName, emoji: m.emoji, score: 0, lastSeen: now, joinedAt: now, team: this.settings.teams ? this.nextTeam() : undefined });
         this.onSfx('join');
         this.changed();
         break;
@@ -443,8 +655,12 @@ export class HostGame {
       case 'leave': s.players = s.players.filter((x) => x.pid !== m.pid); this.changed(); break;
       case 'buzz': this.onBuzz(m.pid); break;
       case 'peek': if (s.buzzer?.pid === m.pid && s.buzzer.stage === 'speak') this.toJudge(); else if (s.buzzer?.pid === m.pid) { const c = this.card(this.track()); if (c) this.t.send({ t: 'answer', to: m.pid, card: c }); } break;
-      case 'judge': this.judge(m.pid, m.ok); break;
+      case 'judge': this.judge(m.pid, m.ok, !!m.plus); break;
       case 'guess': this.onGuess(m.pid, m.text, m.gid); break;
+      case 'team':
+        if (p && s.phase === 'lobby' && this.settings.teams && Number.isInteger(m.team) && m.team >= 0 && m.team < this.settings.teams) { p.team = m.team; this.changed(); }
+        break;
+      case 'react': this.onReactMsg(m.pid, m.e); break;
     }
   }
 }

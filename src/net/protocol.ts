@@ -1,8 +1,12 @@
+import type { Trophy } from '../game/trophies';
 import type { Category, Difficulty, GameMode, TypedScoring } from '../types';
 
 // ---------- Ce que voient les téléphones (jamais la réponse avant la révélation) ----------
 
 export type Phase = 'lobby' | 'intro' | 'listen' | 'buzz' | 'reveal' | 'scores' | 'end';
+
+/** Manche spéciale d'une musique */
+export type SpecialKind = 'double' | 'rapide' | 'flash' | 'bonus' | 'final';
 
 /** Fiche d'une œuvre (révélation, ou réponse privée de celui qui a buzzé) */
 export interface Card {
@@ -24,6 +28,8 @@ export interface PubPlayer {
   rank: number;
   /** connecté (s'est manifesté il y a moins de 12 s) */
   on: boolean;
+  /** numéro d'équipe (0 = Rouge, 1 = Bleu, 2 = Vert, 3 = Jaune), seulement en mode équipes */
+  team?: number;
 }
 
 export interface PubBuzzer {
@@ -35,6 +41,17 @@ export interface PubBuzzer {
 }
 
 export interface PubWrong { id: number; pid: string; text: string; close: boolean }
+
+/** Gage de fin de partie */
+export interface PubGage {
+  /** numéro du tirage (change à chaque « Autre gage ») */
+  seq: number;
+  text: string;
+  /** joueurs concernés (le dernier, ou toute l'équipe dernière) */
+  pids: string[];
+  /** « Alice » ou « l'équipe Bleu 🔵 » */
+  label: string;
+}
 
 export interface PubState {
   pin: string;
@@ -54,6 +71,10 @@ export interface PubState {
   /** temps restant figé si la partie est en pause */
   pausedLeft?: number;
   players: PubPlayer[];
+  /** nombre d'équipes (0 = chacun pour soi) */
+  teams: number;
+  /** manche spéciale de cette musique */
+  special?: SpecialKind;
   /** joueurs bloqués pour cette musique (mauvaise réponse au buzzer) */
   blocked: string[];
   buzzer?: PubBuzzer;
@@ -64,11 +85,17 @@ export interface PubState {
   /** la fiche, seulement à la révélation */
   card?: Card;
   rules: { pointsRight: number; pointsWrong: number; typedScoring: TypedScoring; maxPoints: number; answerTime: number };
+  /** à la fin : trophées et gage */
+  trophies?: Trophy[];
+  gage?: PubGage;
 }
 
 // ---------- Messages ----------
 
-export type Verdict = 'ok' | 'presque' | 'non' | 'deja' | 'trop-tard';
+export type Verdict = 'ok' | 'presque' | 'non' | 'deja' | 'trop-tard' | 'bonus';
+
+/** Commandes de la télécommande de l'animateur */
+export type RemoteCmd = 'start' | 'pause' | 'skip' | 'more' | 'ok' | 'no' | 'okplus' | 'end' | 'shuffle-teams';
 
 export type Msg =
   // téléphone -> animateur
@@ -78,11 +105,22 @@ export type Msg =
   | { t: 'leave'; pid: string }
   | { t: 'buzz'; pid: string }
   | { t: 'peek'; pid: string }
-  | { t: 'judge'; pid: string; ok: boolean }
+  | { t: 'judge'; pid: string; ok: boolean; plus?: boolean }
   | { t: 'guess'; pid: string; text: string; gid: number }
+  | { t: 'team'; pid: string; team: number }
+  | { t: 'react'; pid: string; e: string }
+  // télécommande -> animateur
+  | { t: 'remote'; key: string; cmd: RemoteCmd }
+  | { t: 'remote-hello'; key: string; rid: string }
+  | { t: 'remote-report'; key: string; text: string }
   // animateur -> téléphones (« to » = un seul joueur)
   | { t: 'state'; s: PubState }
   | { t: 'answer'; to: string; card: Card }
   | { t: 'verdict'; to: string; gid: number; v: Verdict; pts?: number }
   | { t: 'rejoin'; to: string; as: string }
-  | { t: 'kick'; to: string };
+  | { t: 'kick'; to: string }
+  /** réponse privée pour la télécommande (« to » = identifiant de la télécommande) */
+  | { t: 'remote-info'; to: string; title: string; song?: string; artist?: string; trackId?: string };
+
+/** Les 6 réactions permises */
+export const REACTIONS = ['😂', '🔥', '😱', '👏', '🤯', '💀'];

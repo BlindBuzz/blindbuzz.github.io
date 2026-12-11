@@ -34,10 +34,10 @@ export function setTemp(t: BlindTest) { sessionStorage.setItem(TEMP, JSON.string
 function getTemp(id: string): BlindTest | undefined {
   try {
     const t = JSON.parse(sessionStorage.getItem(TEMP) || 'null') as BlindTest | null;
-    if (t?.id === id) return t;
+    if (t?.id === id) return { ...t, settings: { ...DEFAULT_SETTINGS, ...t.settings } };
     // la partie a pu être lancée dans un autre onglet : on regarde aussi localStorage
     const l = JSON.parse(localStorage.getItem(TEMP) || 'null') as BlindTest | null;
-    return l?.id === id ? l : undefined;
+    return l?.id === id ? { ...l, settings: { ...DEFAULT_SETTINGS, ...l.settings } } : undefined;
   } catch { return undefined; }
 }
 export function setTempShared(t: BlindTest) { setTemp(t); localStorage.setItem(TEMP, JSON.stringify(t)); }

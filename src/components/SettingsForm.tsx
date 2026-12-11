@@ -1,4 +1,5 @@
-import { MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
+import { TEAMS } from '../game/rules';
+import { DEFAULT_SETTINGS, MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
 
 const SCORINGS: { id: TypedScoring; label: string; help: (s: GameSettings) => string }[] = [
   { id: 'rapidite', label: '⚡ Rapidité', help: (s) => `Jusqu'à ${s.maxPoints} pts : plus tu réponds vite, plus tu marques (au moins ${Math.max(1, Math.round(s.maxPoints / 2))}).` },
@@ -21,7 +22,8 @@ function Num({ label, value, onChange, min, max, step = 1, unit }: { label: stri
 }
 
 /** Réglages d'une partie : mode de jeu, durées, barème */
-export function SettingsForm({ value: s, onChange }: { value: GameSettings; onChange: (s: GameSettings) => void }) {
+export function SettingsForm({ value, onChange }: { value: GameSettings; onChange: (s: GameSettings) => void }) {
+  const s = { ...DEFAULT_SETTINGS, ...value };
   const set = (p: Partial<GameSettings>) => onChange({ ...s, ...p });
   return (
     <div className="col settings-form">
@@ -66,6 +68,22 @@ export function SettingsForm({ value: s, onChange }: { value: GameSettings; onCh
           </div>
         </>
       )}
+
+      <div className="field"><span>Équipes</span>
+        <div className="seg">
+          {([0, 2, 3, 4] as const).map((n) => (
+            <button key={n} type="button" className={`seg-btn ${s.teams === n ? 'on' : ''}`} onClick={() => set({ teams: n })}>
+              {n === 0 ? '👤 Chacun pour soi' : `${TEAMS.slice(0, n).map((t) => t.emoji).join('')} ${n} équipes`}
+            </button>
+          ))}
+        </div>
+        <small className="muted">{s.teams ? 'Chaque joueur choisit son équipe sur son téléphone. Le score d\'équipe = la somme des points des membres.' : 'Chacun joue pour son propre score.'}</small>
+      </div>
+      <div className="col" style={{ gap: 8 }}>
+        <label className="check"><input type="checkbox" checked={s.specials} onChange={(e) => set({ specials: e.target.checked })} /> ✨ Manches spéciales (points doublés, musique accélérée, extrait éclair, bonus artiste)</label>
+        <label className="check"><input type="checkbox" checked={s.finalTriple} onChange={(e) => set({ finalTriple: e.target.checked })} /> 🔥 Dernière musique : points ×3</label>
+        <label className="check"><input type="checkbox" checked={s.gages} onChange={(e) => set({ gages: e.target.checked })} /> 🎲 Un gage pour le dernier</label>
+      </div>
     </div>
   );
 }

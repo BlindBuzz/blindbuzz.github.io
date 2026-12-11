@@ -5,10 +5,12 @@ import { EditorPage } from './pages/Editor';
 import { HostPage } from './pages/Host';
 import { LibraryPage } from './pages/Library';
 import { JoinPage, PlayerPage } from './pages/Player';
+import { RemotePage } from './pages/Remote';
 
 // Adresses :
 //   #/            -> rejoindre une partie (téléphones) : saisir le PIN
 //   #/j/123456    -> rejoindre directement (lien du QR code) ; ?l=1 = mode test local
+//   #/r/123456?k=…  -> télécommande de l'animateur sur téléphone (clé dans le QR code du grand écran)
 //   #/host        -> mes blind tests + générateur (animateur)
 //   #/banque      -> la banque d'extraits
 //   #/edit/<id>   -> construire un blind test
@@ -22,6 +24,7 @@ export function App() {
     case 'banque': return <BankGate><BankPage /></BankGate>;
     case 'edit': return <BankGate><EditorPage key={arg} testId={arg} /></BankGate>;
     case 'run': return <BankGate><HostPage key={arg} testId={arg} /></BankGate>;
+    case 'r': return <RemotePage key={arg} pin={arg} local={local} k={query.get('k') ?? ''} />;
     case 'j': return <PlayerPage key={arg} pin={arg} local={local} />;
     default: return <JoinPage />;
   }

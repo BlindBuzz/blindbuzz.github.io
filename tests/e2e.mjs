@@ -1,6 +1,8 @@
 // Partie complète automatisée : un grand écran + 2 téléphones, en mode test local (BroadcastChannel) ou Supabase.
 // Usage : node tests/e2e.mjs [url] [--supabase]     (serveur de dev lancé : entrée « buzzik » du launch.json, port 5230)
-// Joue 3 musiques en mode buzzer (bonne réponse, mauvaise puis bonne, personne) puis 3 en mode écrit.
+// Joue 3 musiques en mode buzzer (bonne réponse, mauvaise puis bonne, personne) puis 3 en mode écrit,
+// puis une partie en équipes pilotée par la télécommande (trophées, gage, réactions, classement de la soirée).
+// Les manches spéciales sont désactivées (specials:false) pour que la partie reste déterministe.
 // Captures dans .tmp/shots/
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -12,7 +14,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
-const wf = (p, fn, opts = {}, ...a) => p.waitForFunction(fn, { polling: 150, timeout: 20000, ...opts }, ...a);
+const wf = (p, fn, opts = {}, ...a) => p.waitForFunction(fn, { polling: 150, timeout: 20000, ...opts }, ...a).catch((e) => { throw new Error(`${e.message} : ${String(fn).replace(/\s+/g, ' ').slice(0, 140)}`); });
 const phase = (p) => p.evaluate(() => document.querySelector('.app')?.dataset.phase);
 const waitPhase = (p, ph, timeout = 20000) => wf(p, (ph) => document.querySelector('.app')?.dataset.phase === ph, { timeout }, ph);
 async function clickText(p, text, sel = 'button') {
@@ -43,7 +45,7 @@ async function game(mode) {
   await host.evaluate((id, ids, mode) => {
     const now = Date.now();
     localStorage.setItem('buzzik.tests', JSON.stringify([{ id, name: `Test ${mode}`, trackIds: ids, createdAt: now, updatedAt: now,
-      settings: { mode, listenTime: mode === 'buzzer' ? 8 : 6, revealTime: 2, answerTime: 3, pointsRight: 2, pointsWrong: 0, typedScoring: 'rapidite', maxPoints: 10, showWrong: true, scoresEvery: 2, volume: 0.5 } }]));
+      settings: { mode, listenTime: mode === 'buzzer' ? 8 : 6, revealTime: 2, answerTime: 3, pointsRight: 2, pointsWrong: 0, typedScoring: 'rapidite', maxPoints: 10, showWrong: true, scoresEvery: 2, volume: 0.5, teams: 0, specials: false, finalTriple: true, gages: true } }]));
   }, id, ids, mode);
   await host.goto(`${BASE}#/run/${id}`, { waitUntil: 'networkidle0' });
   await wf(host, () => document.body.innerText.includes('Options de la partie'));
@@ -142,9 +144,129 @@ async function game(mode) {
   await ctx.close();
 }
 
+
+// ---------- équipes + télécommande + trophées + gage + réactions ----------
+async function teamsGame() {
+  const mode = 'equipes';
+  const ctx = await browser.createBrowserContext();
+  const host = await ctx.newPage();
+  watch(host, 'écran(équipes)');
+  host.on('dialog', (d) => d.accept());
+  await host.setViewport({ width: 1366, height: 768 });
+  await host.goto(`${BASE}#/host`, { waitUntil: 'networkidle0' });
+  const bank = await host.evaluate(async () => (await (await fetch('bank/bank.json')).json()).tracks);
+  const ids = bank.slice(0, 3).map((t) => t.id);
+  await host.evaluate((id, ids) => {
+    const now = Date.now();
+    localStorage.removeItem('buzzik.soiree');
+    localStorage.setItem('buzzik.tests', JSON.stringify([{ id, name: 'Test équipes', trackIds: ids, createdAt: now, updatedAt: now,
+      settings: { mode: 'buzzer', listenTime: 8, revealTime: 2, answerTime: 3, pointsRight: 2, pointsWrong: 0, scoresEvery: 0, volume: 0.5, teams: 2, specials: false, finalTriple: true, gages: true } }]));
+  }, 'e2e-equipes', ids);
+  await host.goto(`${BASE}#/run/e2e-equipes`, { waitUntil: 'networkidle0' });
+  await wf(host, () => document.body.innerText.includes('Options de la partie'));
+  if (LOCAL) await host.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Mode test'))?.querySelector('input')?.click());
+  await clickText(host, 'Ouvrir la salle');
+  await host.waitForSelector('.lobby-pin b');
+  const pin = await host.$eval('.lobby-pin b', (e) => e.textContent);
+  console.log(`[${mode}] PIN ${pin}`);
+  const players = [];
+  for (const name of ['Alice', 'Bob']) {
+    const p = await ctx.newPage();
+    watch(p, name);
+    await p.setViewport({ width: 390, height: 800 });
+    await p.goto(`${BASE}#/j/${pin}${LOCAL ? '?l=1' : ''}`, { waitUntil: 'networkidle0' });
+    await p.waitForSelector('.name-input');
+    await p.focus('.name-input');
+    await p.keyboard.down('Control'); await p.keyboard.press('KeyA'); await p.keyboard.up('Control');
+    await p.keyboard.press('Backspace');
+    await p.type('.name-input', name);
+    await clickText(p, "C'est parti");
+    players.push(p);
+  }
+  const [A, B] = players;
+  await wf(host, () => document.querySelectorAll('.team-col .lobby-player').length === 2);
+  // Bob choisit l'équipe Rouge (comme Alice), puis l'animateur mélange : une équipe chacun
+  await wf(B, () => document.querySelectorAll('.team-btn').length === 2);
+  await shot(B, 'equipes-0-tel-choix');
+  await B.evaluate(() => document.querySelectorAll('.team-btn')[0].click());
+  await wf(host, () => [...document.querySelectorAll('.team-col')][0]?.querySelectorAll('.lobby-player').length === 2);
+  await clickText(host, 'Mélanger les équipes');
+  await wf(host, () => [...document.querySelectorAll('.team-col')].every((c) => c.querySelectorAll('.lobby-player').length === 1));
+  await shot(host, 'equipes-0-salle');
+  // réaction emoji d'un téléphone
+  await A.evaluate(() => document.querySelector('.react-bar button').click());
+  await wf(host, () => document.querySelectorAll('.react-float').length === 1);
+  await shot(host, 'equipes-0-reaction');
+
+  // la télécommande (adresse donnée par la fenêtre de l'écran)
+  await clickText(host, 'Télécommande');
+  await host.waitForSelector('.modal a[href*="#/r/"]');
+  const remoteHref = await host.$eval('.modal a[href*="#/r/"]', (a) => a.href);
+  const remoteUrl = BASE + remoteHref.slice(remoteHref.indexOf('#')); // l'adresse du QR peut être celle du Wi-Fi : autre origine, pas de BroadcastChannel
+  if (!/#\/r\/\d{6}\?k=[a-z0-9]{16}&l=1$/.test(remoteUrl)) throw new Error(`Adresse de télécommande inattendue : ${remoteUrl}`);
+  await host.keyboard.press('Escape');
+  await host.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('Fermer'))?.click());
+  const R = await ctx.newPage();
+  watch(R, 'télécommande');
+  R.on('dialog', (d) => d.accept());
+  await R.setViewport({ width: 390, height: 800 });
+  await R.goto(remoteUrl, { waitUntil: 'networkidle0' });
+  await wf(R, () => document.body.innerText.includes('Lancer'));
+  await shot(R, 'equipes-1-remote-salle');
+  await clickText(R, 'Lancer');
+  for (let i = 0; i < 2; i++) {
+    await waitPhase(A, 'listen');
+    await wf(R, (t) => document.querySelector('.remote-answer')?.textContent.includes(t), {}, bank[i].title);
+    if (i === 0) await shot(R, 'equipes-2-remote-ecoute');
+    await A.evaluate(() => document.querySelector('.buzzer').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    await wf(R, () => document.body.innerText.includes('a buzzé'));
+    if (i === 0) await shot(R, 'equipes-3-remote-buzz');
+    await clickText(R, 'Bonne réponse');
+    await waitPhase(host, 'reveal');
+    if (i === 0) {
+      await clickText(host, 'Erreur');
+      await wf(host, () => !!document.querySelector('.modal textarea'));
+      await shot(host, 'equipes-4-erreur');
+      await clickText(host, 'Mauvais titre');
+      await clickText(host, 'Envoyer');
+      await wf(host, () => document.body.innerText.includes("c'est noté"));
+      await wf(host, () => !document.querySelector('.modal-back'), { timeout: 5000 });
+    }
+  }
+  // dernière musique d'une partie finie : « Finale : points ×3 » annoncée en grand
+  await waitPhase(host, 'intro');
+  await wf(host, () => document.querySelector('.special-banner')?.textContent.includes('Finale'));
+  await shot(host, 'equipes-4b-finale');
+  await shot(A, 'equipes-4b-tel-finale');
+  await waitPhase(A, 'listen');
+  await wf(A, () => document.querySelector('.special-badge')?.textContent.includes('Finale'));
+  await clickText(R, 'Terminer');
+  await waitPhase(host, 'end');
+  await wf(host, () => document.querySelectorAll('.podium-col').length >= 1 && document.querySelectorAll('.team-row').length === 2);
+  await shot(host, 'equipes-5-fin');
+  await shot(A, 'equipes-5-tel-fin');
+  await clickText(host, 'Les trophées');
+  await wf(host, () => document.querySelectorAll('.trophy-card').length >= 2);
+  await host.bringToFront(); // les animations des onglets en arrière-plan sont à l'arrêt
+  await sleep(4000);
+  await shot(host, 'equipes-6-trophees');
+  await clickText(host, 'Le gage');
+  await wf(host, () => document.querySelector('.slot.done'), { timeout: 8000 });
+  await shot(host, 'equipes-7-gage');
+  const gage1 = await host.$eval('.slot-row.mid', (e) => e.textContent);
+  await clickText(host, 'Autre gage');
+  await wf(host, (g) => document.querySelector('.slot.done')?.querySelector('.slot-row.mid')?.textContent !== g, { timeout: 8000 }, gage1);
+  await clickText(host, 'Classement de la soirée');
+  await wf(host, () => document.querySelector('.modal')?.textContent.includes('1 partie'));
+  await shot(host, 'equipes-8-soiree');
+  await ctx.close();
+}
+
 try {
-  await game('buzzer');
-  await game('ecrit');
+  const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
+  if (!only || only === 'buzzer') await game('buzzer');
+  if (!only || only === 'ecrit') await game('ecrit');
+  if (!only || only === 'equipes') await teamsGame();
 } catch (e) {
   console.error('ÉCHEC', e.message);
   process.exitCode = 1;

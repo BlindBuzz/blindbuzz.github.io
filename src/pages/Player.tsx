@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { CardView, EMOJIS, go, Ring, useClockOffset, useNow } from '../components/common';
-import type { Card, Msg, PubState, Verdict } from '../net/protocol';
+import { SpecialBadge, SpecialBanner } from '../components/Special';
+import { TeamBars } from '../components/Teams';
+import { scaled, TEAMS } from '../game/rules';
+import { REACTIONS, type Card, type Msg, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
 
@@ -110,7 +113,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
       if (m.t === 'answer') setAnswer({ card: m.card, round: roundRef.current });
       if (m.t === 'verdict') {
         setAttempts((a) => a.map((x) => (x.gid === m.gid ? { ...x, v: m.v, pts: m.pts } : x)));
-        if (m.v === 'ok') navigator.vibrate?.([40, 40, 80]);
+        if (m.v === 'ok' || m.v === 'bonus') navigator.vibrate?.([40, 40, 80]);
         else if (m.v === 'non' || m.v === 'presque') navigator.vibrate?.(120);
       }
       if (m.t === 'rejoin') onMe({ ...meRef.current, pid: m.as });
@@ -123,6 +126,40 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
 
   // nouvelle musique : on efface la réponse privée et les essais
   useEffect(() => { setAttempts([]); setBuzzSent(0); }, [roundKey]);
+
+  // vibrations : mon tour de répondre, bonne / mauvaise réponse au buzzer, annonce d'une manche spéciale
+  const myTurn = pub?.phase === 'buzz' && pub.buzzer?.pid === me.pid && pub.buzzer.stage === 'speak';
+  const iFound = !!pub?.found.some((f) => f.pid === me.pid);
+  const iBlocked = !!pub?.blocked.includes(me.pid);
+  const vib = useRef({ turn: false, found: false, blocked: false, special: '' });
+  useEffect(() => {
+    if (myTurn && !vib.current.turn) navigator.vibrate?.([120, 60, 120]);
+    vib.current.turn = myTurn;
+  }, [myTurn]);
+  useEffect(() => {
+    if (pub?.mode === 'buzzer' && iFound && !vib.current.found) navigator.vibrate?.([40, 40, 80]);
+    vib.current.found = iFound;
+  }, [iFound, pub?.mode]);
+  useEffect(() => {
+    if (iBlocked && !vib.current.blocked) navigator.vibrate?.(250);
+    vib.current.blocked = iBlocked;
+  }, [iBlocked]);
+  const specialKey = pub?.phase === 'intro' && pub.special ? `${pub.idx}:${pub.special}` : '';
+  useEffect(() => {
+    if (specialKey && vib.current.special !== specialKey) navigator.vibrate?.([60, 50, 60, 50, 140]);
+    if (specialKey) vib.current.special = specialKey;
+  }, [specialKey]);
+
+  const lastReact = useRef(0);
+  const [reactCool, setReactCool] = useState(false);
+  const react = (e: string) => {
+    if (Date.now() - lastReact.current < 800) return;
+    lastReact.current = Date.now();
+    setReactCool(true);
+    setTimeout(() => setReactCool(false), 800);
+    navigator.vibrate?.(20);
+    tr.current?.send({ t: 'react', pid: me.pid, e });
+  };
 
   const send = (m: Msg) => tr.current?.send(m);
   const offset = useClockOffset(pub?.now);
@@ -143,8 +180,8 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
 
   return (
     <div className={`app phone phase-${pub.phase}`} data-phase={pub.phase}>
-      <header className="phone-top">
-        <span className="pt-me">{me.emoji} {me.name}</span>
+      <header className="phone-top" style={pub.teams ? { borderBottom: `4px solid ${TEAMS[mine?.team ?? 0].color}` } : undefined}>
+        <span className="pt-me">{pub.teams ? TEAMS[mine?.team ?? 0].emoji : me.emoji} {me.name}</span>
         {pub.phase !== 'lobby' && <span className="pt-idx">{pub.idx + 1}{pub.total ? `/${pub.total}` : ''}</span>}
         <span className="pt-score">{mine ? <>{mine.score} pts · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
         {net !== 'online' && <span className="net net-connecting" />}
@@ -155,16 +192,35 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             <div className="big-emoji pop">{me.emoji}</div>
             <h2>Tu es dans la partie !</h2>
             <p className="muted">{pub.players.length} joueur{pub.players.length > 1 ? 's' : ''} · regarde le grand écran</p>
+            {pub.teams > 0 && (
+              <div className="team-pick">
+                <b>Choisis ton équipe</b>
+                {TEAMS.slice(0, pub.teams).map((t, i) => (
+                  <button key={t.name} type="button" className={`team-btn ${(mine?.team ?? 0) === i ? 'on' : ''}`} style={{ ['--team' as string]: t.color }}
+                    onClick={() => { navigator.vibrate?.(20); send({ t: 'team', pid: me.pid, team: i }); }}>
+                    <span>{t.emoji} {t.name}</span><small>{pub.players.filter((p) => (p.team ?? 0) === i).length} joueur{pub.players.filter((p) => (p.team ?? 0) === i).length > 1 ? 's' : ''}</small>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="mode-tip">{pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
-        {pub.phase === 'intro' && <div className="col center"><div className="intro-num small-num zoom-in">{pub.idx + 1}</div><p className="muted">Prépare-toi…</p></div>}
+        {pub.phase === 'intro' && (
+          <div className="col center">
+            <div className="intro-num small-num zoom-in">{pub.idx + 1}</div>
+            {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">Prépare-toi…</p>}
+          </div>
+        )}
+        {pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal') && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
+          <div className="special-row"><SpecialBadge kind={pub.special} /></div>
+        )}
         {pub.mode === 'buzzer' && (pub.phase === 'listen' || pub.phase === 'buzz') && (
           <BuzzerPad pub={pub} me={me} offset={offset} sent={buzzSent}
             answer={answer && answer.round === roundKey ? answer.card : null}
             onBuzz={() => { setBuzzSent(Date.now()); navigator.vibrate?.(60); send({ t: 'buzz', pid: me.pid }); }}
             onPeek={() => send({ t: 'peek', pid: me.pid })}
-            onJudge={(ok) => send({ t: 'judge', pid: me.pid, ok })} />
+            onJudge={(ok, plus) => send({ t: 'judge', pid: me.pid, ok, plus })} />
         )}
         {pub.mode === 'ecrit' && pub.phase === 'listen' && (
           <TypePad pub={pub} offset={offset} found={myFound} attempts={attempts}
@@ -181,16 +237,39 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
           </div>
         )}
         {pub.phase === 'scores' && mine && (
-          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} points</p></div>
+          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} points</p>{pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}</div>
         )}
         {pub.phase === 'end' && mine && (
           <div className="col center">
             <div className="big-emoji pop">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
             <h2>{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup> sur {pub.players.length}</h2>
             <p>{mine.score} points · merci d'avoir joué !</p>
+            {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
+            {pub.gage?.pids.includes(me.pid) && (
+              <div className="my-gage" style={{ animationDelay: '3s' }}>
+                <div>🎲 Ton gage</div>
+                <b>{pub.gage.text}</b>
+              </div>
+            )}
+            {(pub.trophies ?? []).filter((t) => t.pid === me.pid).map((t) => (
+              <div key={t.id} className="my-trophy pop">
+                <span className="trophy-icon">{t.icon}</span>
+                <div><b>{t.title}</b><div className="muted small">{t.detail}</div></div>
+              </div>
+            ))}
+            {(pub.trophies ?? []).some((t) => t.pid !== me.pid) && (
+              <div className="other-trophies muted small">
+                {(pub.trophies ?? []).filter((t) => t.pid !== me.pid).map((t) => <div key={t.id}>{t.icon} {t.title} : {t.emoji} {t.name}</div>)}
+              </div>
+            )}
           </div>
         )}
       </main>
+      {!(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
+        <div className={`react-bar ${pub.mode === 'ecrit' && pub.phase === 'listen' ? 'compact' : ''}`}>
+          {REACTIONS.map((e) => <button key={e} type="button" disabled={reactCool} onClick={() => react(e)}>{e}</button>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -198,7 +277,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
 // ---------- mode buzzer ----------
 function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
   pub: PubState; me: Me; offset: number; sent: number; answer: Card | null;
-  onBuzz: () => void; onPeek: () => void; onJudge: (ok: boolean) => void;
+  onBuzz: () => void; onPeek: () => void; onJudge: (ok: boolean, plus?: boolean) => void;
 }) {
   const now = useNow(150) + offset;
   const blocked = pub.blocked.includes(me.pid);
@@ -227,8 +306,9 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
         {answer ? <CardView card={answer} /> : <p>Chargement…</p>}
         <h2>Tu avais bon ?</h2>
         <div className="judge-btns">
-          <button className="btn btn-good btn-big" onClick={() => onJudge(true)}>✅ Oui (+{pub.rules.pointsRight})</button>
+          <button className="btn btn-good btn-big" onClick={() => onJudge(true)}>✅ Oui (+{scaled(pub.rules.pointsRight, pub.special)})</button>
           <button className="btn btn-bad btn-big" onClick={() => onJudge(false)}>❌ Non</button>
+          {pub.special === 'bonus' && <button className="btn btn-good btn-big judge-plus" onClick={() => onJudge(true, true)}>✅ + artiste (+{scaled(pub.rules.pointsRight + 1, pub.special)})</button>}
         </div>
         <small className="muted">Sois honnête 😇</small>
       </div>
@@ -282,8 +362,9 @@ function TypePad({ pub, offset, found, attempts, onGuess }: {
       <div className="attempts">
         {[...attempts].reverse().slice(0, 6).map((a) => (
           <div key={a.gid} className={`attempt v-${a.v ?? 'wait'}`}>
-            <span>{a.v === 'presque' ? '🤏' : a.v === 'non' ? '❌' : a.v === 'ok' ? '✅' : '…'}</span>
+            <span>{a.v === 'presque' ? '🤏' : a.v === 'non' ? '❌' : a.v === 'ok' ? '✅' : a.v === 'bonus' ? '🎤' : '…'}</span>
             <span className="grow">{a.text}</span>
+            {a.v === 'bonus' && <small>{a.pts ? `🎤 Bonus artiste ! +${a.pts}` : '🎤 Bonus déjà pris'}</small>}
             {a.v === 'presque' && <small>Presque ! Vérifie l'orthographe</small>}
             {a.v === 'trop-tard' && <small>Trop tard</small>}
           </div>

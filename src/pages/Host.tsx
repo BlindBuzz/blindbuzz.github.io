@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bankUrl, freshLinks, useBank } from '../bank';
-import { sfx, TrackPlayer } from '../audio';
-import { CardView, Confetti, go, PlayerChip, QR, Ring, useNow, usePhoneBaseUrl } from '../components/common';
+import { buzzSound, sfx, TrackPlayer } from '../audio';
+import { CardView, Confetti, go, Modal, PlayerChip, QR, Ring, useNow, usePhoneBaseUrl } from '../components/common';
+import { ReportForm } from '../components/ReportForm';
 import { SettingsForm } from '../components/SettingsForm';
+import { SpecialBadge, SpecialBanner } from '../components/Special';
+import { TeamBars } from '../components/Teams';
 import { HostGame, type HostView } from '../game/engine';
+import { FLASH_MS, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
-import type { PubState } from '../net/protocol';
+import { getGages, resetGages, setGages } from '../gages';
+import type { PubGage, PubState } from '../net/protocol';
+import { getSoiree, resetSoiree } from '../soiree';
 import { getTest, rememberSettings, saveTest, listTests } from '../storage';
+import { reportTrack } from '../cloud';
 import type { BlindTest } from '../types';
 
 const newPin = () => String(Math.floor(100000 + Math.random() * 900000));
@@ -29,7 +36,7 @@ export function HostPage({ testId }: { testId: string }) {
     let ids = test.trackIds.filter((id) => byId.has(id));
     if (test.infinite && !ids.length) ids = pickTracks(bank.tracks, test.infinite, 10).tracks.map((t) => t.id);
     const g = new HostGame(test, byId, bank.tracks, { pin: restore?.pin ?? newPin(), local: restore?.local ?? local, trackIds: restore?.trackIds ?? ids, restore });
-    g.onSfx = (k) => sfx[k]();
+    g.onSfx = (k, pid) => (k === 'buzz' ? buzzSound(pid) : sfx[k]());
     setGame(g);
   };
 
@@ -85,6 +92,11 @@ function Stage({ game }: { game: HostGame }) {
   const [volume, setVolume] = useState(game.settings.volume);
   const [, setLinkTick] = useState(0);
   const phoneBase = usePhoneBaseUrl();
+  const [showRemote, setShowRemote] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const reportingRef = useRef(false);
+  const weAlsoPaused = useRef(false);
+  const [reacts, setReacts] = useState<{ id: number; emoji: string; name: string; x: number }[]>([]);
 
   if (!player.current) {
     player.current = new TrackPlayer();
@@ -98,17 +110,33 @@ function Stage({ game }: { game: HostGame }) {
   useEffect(() => () => player.current?.stop(0), []);
   useEffect(() => player.current?.setVolume(volume), [volume]);
 
+  // ----- réactions emoji des téléphones : elles montent en flottant (25 au maximum à l'écran) -----
+  useEffect(() => {
+    let n = 0;
+    game.onReact = (pid, emoji) => {
+      const name = game.state.players.find((p) => p.pid === pid)?.name ?? '';
+      const id = ++n;
+      setReacts((r) => [...r.slice(-24), { id, emoji, name, x: 5 + Math.random() * 88 }]);
+      window.setTimeout(() => setReacts((r) => r.filter((x) => x.id !== id)), 2500);
+    };
+    return () => { game.onReact = () => {}; };
+  }, [game]);
+
   // ----- pilotage de la musique selon la phase -----
   const phase = v?.s.phase;
   const paused = v?.s.pausedLeft !== undefined;
+  const special = v?.s.special;
   const url = v?.track ? bankUrl(v.track.audio) : '';
   const nextUrl = v?.nextTrack ? bankUrl(v.nextTrack.audio) : '';
   useEffect(() => {
     const p = player.current!;
     if (!phase) return;
     if (phase === 'intro' || phase === 'listen' || phase === 'buzz' || phase === 'reveal') {
-      p.load(url, v?.track?.start ?? 0);
-      const shouldPlay = (phase === 'listen' || phase === 'reveal') && !paused;
+      // volume réel = volume général × gain de l'extrait ; musique accélérée = vitesse ×1,35 (hauteur modifiée)
+      p.load(url, v?.track?.start ?? 0, v?.track?.gain ?? 1);
+      p.setRate(special === 'rapide' && phase !== 'reveal' ? RAPIDE_RATE : 1);
+      // extrait éclair : après 4 s la musique ne reprend plus (même après une mauvaise réponse au buzzer)
+      const shouldPlay = (phase === 'listen' || phase === 'reveal') && !paused && !(phase === 'listen' && game.flashOver);
       if (shouldPlay && !p.playing) p.play();
       if (!shouldPlay && p.playing) p.pause(phase === 'buzz' ? 120 : 300);
       if (phase === 'reveal' && nextUrl) p.preload(nextUrl);
@@ -119,10 +147,34 @@ function Stage({ game }: { game: HostGame }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, paused, url, v?.s.roundId]);
 
+  // extrait éclair : la musique s'arrête au bout de 4 s d'écoute, le chrono continue
+  useEffect(() => {
+    if (phase !== 'listen' || special !== 'flash' || paused) return;
+    const left = FLASH_MS - game.elapsedMs();
+    if (left <= 0) { player.current?.pause(200); return; }
+    const id = window.setTimeout(() => player.current?.pause(200), left);
+    return () => clearTimeout(id);
+  }, [phase, special, paused, v?.s.roundId, game]);
+
+  // ----- formulaire « Erreur ? » : la partie est en pause tant qu'il est ouvert -----
+  const openReport = () => {
+    weAlsoPaused.current = !game.paused;
+    game.setPaused(true);
+    reportingRef.current = true;
+    setReporting(true);
+  };
+  const closeReport = () => {
+    reportingRef.current = false;
+    setReporting(false);
+    if (weAlsoPaused.current) game.setPaused(false);
+    weAlsoPaused.current = false;
+  };
+
   // ----- clavier -----
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || reportingRef.current) return;
       if (e.code === 'Space') { e.preventDefault(); game.togglePause(); }
       if (e.code === 'ArrowRight') game.skip();
     };
@@ -133,15 +185,19 @@ function Stage({ game }: { game: HostGame }) {
   if (!v) return null;
   const { pub } = v;
   const joinUrl = `${phoneBase}#/j/${pub.pin}${v.s.local ? '?l=1' : ''}`;
+  const remoteUrl = `${phoneBase}#/r/${pub.pin}?k=${game.remoteKey}${v.s.local ? '&l=1' : ''}`;
   const inGame = pub.phase !== 'lobby' && pub.phase !== 'end';
+  const teamColor = (team?: number) => (pub.teams ? TEAMS[team ?? 0]?.color : undefined);
+  const showSpecial = pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal');
 
   return (
-    <div className={`app stage phase-${pub.phase} mode-${pub.mode}`} data-phase={pub.phase}>
+    <div className={`app stage phase-${pub.phase} mode-${pub.mode} ${pub.special ? `special-${pub.special}` : ''}`} data-phase={pub.phase}>
       <div className="stage-bg" />
       <header className="stage-top">
         <div className="logo">Buzz<b>ik</b></div>
         <div className="stage-title">{pub.title}</div>
         {inGame && <div className="stage-count">Musique <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
+        <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
         <div className="stage-pin" title={joinUrl}>
           {inGame && <QR text={joinUrl} size={54} />}
           <span>PIN <b className="pin">{pub.pin}</b></span>
@@ -150,10 +206,11 @@ function Stage({ game }: { game: HostGame }) {
       </header>
 
       <main className="stage-main">
+        {showSpecial && pub.special && <SpecialBadge kind={pub.special} />}
         {pub.phase === 'lobby' && <Lobby pub={pub} joinUrl={joinUrl} game={game} />}
         {pub.phase === 'intro' && <Intro pub={pub} />}
         {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={audioState} />}
-        {pub.phase === 'reveal' && <Reveal pub={pub} />}
+        {pub.phase === 'reveal' && <Reveal pub={pub} onReport={v.track ? openReport : undefined} />}
         {pub.phase === 'scores' && <Scores pub={pub} />}
         {pub.phase === 'end' && <End pub={pub} game={game} />}
       </main>
@@ -162,7 +219,7 @@ function Stage({ game }: { game: HostGame }) {
         <footer className="stage-foot">
           <div className="strip">
             {pub.players.map((p) => (
-              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid)}
+              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid)} color={teamColor(p.team)}
                 hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid}>
                 {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette musique">🔒</span>}
                 {pub.mode === 'ecrit' && pub.phase === 'listen' && pub.found.some((f) => f.pid === p.pid) && <span>✅</span>}
@@ -183,6 +240,23 @@ function Stage({ game }: { game: HostGame }) {
           <div className="pause-box pop">⏸<div>Pause</div><small>Clique ou appuie sur Espace pour reprendre</small></div>
         </div>
       )}
+      <div className="reacts">
+        {reacts.map((r) => (
+          <div key={r.id} className="react-float" style={{ left: `${r.x}%` }}><span className="react-e">{r.emoji}</span><span className="react-n">{r.name}</span></div>
+        ))}
+      </div>
+      {showRemote && (
+        <Modal onClose={() => setShowRemote(false)}>
+          <h2>📱 Télécommande</h2>
+          <p className="muted">Scanne ce code avec ton téléphone pour piloter la partie de loin (lancer, pause, valider une réponse…). Ne le montre pas aux joueurs : tu verras le titre de la musique dessus.</p>
+          <div className="row center-row"><QR text={remoteUrl} size={240} /></div>
+          {v.s.local && <a className="small" href={remoteUrl} target="_blank" rel="noreferrer">Mode test : ouvrir la télécommande dans un nouvel onglet</a>}
+          <button className="btn" onClick={() => setShowRemote(false)}>Fermer</button>
+        </Modal>
+      )}
+      {reporting && v.track && (
+        <ReportForm onSend={(text) => reportTrack(v.track!.id, text)} onClose={closeReport} />
+      )}
     </div>
   );
 }
@@ -190,6 +264,7 @@ function Stage({ game }: { game: HostGame }) {
 // ---------- salle d'attente ----------
 function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: HostGame }) {
   const local = joinUrl.includes('?l=1');
+  const kick = (p: { pid: string; name: string }) => { if (confirm(`Retirer ${p.name} ?`)) game.kick(p.pid); };
   return (
     <div className="lobby">
       <div className="lobby-join card glass">
@@ -205,14 +280,34 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
             ? <><b>🔴 Mode buzzer</b><span>Le premier qui buzze répond à voix haute. Bonne réponse : +{pub.rules.pointsRight} pts. Mauvaise : bloqué pour la musique.</span></>
             : <><b>⌨️ Réponse écrite</b><span>Tape le nom du film, de la série, du jeu… sur ton téléphone. Tous ceux qui trouvent marquent{pub.rules.typedScoring === 'fixe' ? '' : ', les plus rapides marquent plus'}.</span></>}
         </div>
-        <h2>{pub.players.length ? `${pub.players.length} joueur${pub.players.length > 1 ? 's' : ''}` : 'En attente des joueurs…'}</h2>
-        <div className="lobby-players">
-          {pub.players.map((p) => (
-            <div key={p.pid} className="lobby-player pop" onClick={() => { if (confirm(`Retirer ${p.name} ?`)) game.kick(p.pid); }} title="Cliquer pour retirer">
-              <span className="lp-e">{p.emoji}</span><span>{p.name}</span>
-            </div>
-          ))}
+        <div className="row">
+          <h2 className="grow">{pub.players.length ? `${pub.players.length} joueur${pub.players.length > 1 ? 's' : ''}` : 'En attente des joueurs…'}</h2>
+          {pub.teams > 0 && <button className="btn" disabled={pub.players.length < 2} onClick={() => game.shuffleTeams()}>🔀 Mélanger les équipes</button>}
         </div>
+        {pub.teams > 0 ? (
+          <div className="team-lobby">
+            {TEAMS.slice(0, pub.teams).map((t, i) => (
+              <div key={t.name} className="team-col" style={{ ['--team' as string]: t.color }}>
+                <h3>{t.emoji} {t.name}</h3>
+                <div className="team-members">
+                  {pub.players.filter((p) => (p.team ?? 0) === i).map((p) => (
+                    <div key={p.pid} className="lobby-player pop" onClick={() => kick(p)} title="Cliquer pour retirer">
+                      <span className="lp-e">{p.emoji}</span><span>{p.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="lobby-players">
+            {pub.players.map((p) => (
+              <div key={p.pid} className="lobby-player pop" onClick={() => kick(p)} title="Cliquer pour retirer">
+                <span className="lp-e">{p.emoji}</span><span>{p.name}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="spacer" />
         <button className="btn btn-primary btn-huge" disabled={!pub.players.length} onClick={() => { sfx.unlock(); game.start(); }}>
           ▶ Lancer le blind test
@@ -227,8 +322,9 @@ function Intro({ pub }: { pub: PubState }) {
   return (
     <div className="intro">
       <div className="intro-label slide-in">Musique</div>
-      <div className="intro-num zoom-in">{pub.idx + 1}</div>
+      <div className={`intro-num zoom-in ${pub.special ? 'with-special' : ''}`}>{pub.idx + 1}</div>
       {pub.total > 0 && <div className="intro-of">sur {pub.total}</div>}
+      {pub.special && <SpecialBanner kind={pub.special} pub={pub} />}
     </div>
   );
 }
@@ -284,6 +380,7 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
             )}
             <div className="row center-row">
               <button className="btn btn-good" onClick={() => game.judge(buzzer.pid, true)}>✅ Bonne réponse</button>
+              {pub.special === 'bonus' && <button className="btn btn-good" onClick={() => game.judge(buzzer.pid, true, true)}>✅ + artiste</button>}
               <button className="btn btn-bad" onClick={() => game.judge(buzzer.pid, false)}>❌ Mauvaise réponse</button>
             </div>
           </div>
@@ -326,7 +423,7 @@ function WrongBubbles({ pub }: { pub: PubState }) {
 }
 
 // ---------- révélation ----------
-function Reveal({ pub }: { pub: PubState }) {
+function Reveal({ pub, onReport }: { pub: PubState; onReport?: () => void }) {
   if (!pub.card) return null;
   const winners = pub.found.map((f) => ({ ...f, p: pub.players.find((x) => x.pid === f.pid) }));
   return (
@@ -341,24 +438,26 @@ function Reveal({ pub }: { pub: PubState }) {
           </div>
         )}
       </div>
+      {onReport && <button className="report-btn" onClick={onReport}>⚠️ Erreur ?</button>}
     </div>
   );
 }
 
 // ---------- classement ----------
 function Scores({ pub, title = 'Classement' }: { pub: PubState; title?: string }) {
-  const top = pub.players.slice(0, 10);
+  const top = pub.players.slice(0, pub.teams ? 6 : 10);
   const max = Math.max(1, ...top.map((p) => p.score));
   return (
-    <div className="scores">
+    <div className={`scores ${pub.teams ? 'with-teams' : ''}`}>
       <h1 className="slide-in">{title}</h1>
+      {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
       <div className="score-bars">
         {top.map((p, i) => (
-          <div key={p.pid} className="score-row slide-up" style={{ animationDelay: `${i * 80}ms` }}>
+          <div key={p.pid} className="score-row slide-up" style={{ animationDelay: `${(i + (pub.teams || 0)) * 80}ms` }}>
             <span className="score-rank">{p.rank}</span>
             <span className="score-e">{p.emoji}</span>
-            <span className="score-name">{p.name}</span>
-            <div className="score-bar"><div style={{ width: `${Math.max(4, (p.score / max) * 100)}%` }} /></div>
+            <span className="score-name" style={pub.teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</span>
+            <div className="score-bar"><div style={{ width: `${Math.max(4, (p.score / max) * 100)}%`, background: pub.teams ? TEAMS[p.team ?? 0].color : undefined }} /></div>
             <b className="score-pts">{p.score}</b>
           </div>
         ))}
@@ -367,31 +466,158 @@ function Scores({ pub, title = 'Classement' }: { pub: PubState; title?: string }
   );
 }
 
+// ---------- fin de partie : podium, trophées, gage ----------
 function End({ pub, game }: { pub: PubState; game: HostGame }) {
+  const steps: string[] = ['podium', ...(pub.trophies?.length ? ['trophees'] : []), ...(pub.gage ? ['gage'] : [])];
+  const [n, setN] = useState(0);
+  const [soiree, setSoiree] = useState(false);
+  const [gagesOpen, setGagesOpen] = useState(false);
+  const step = steps[Math.min(n, steps.length - 1)];
+  return (
+    <div className={`end ${pub.teams ? 'compact' : ''}`}>
+      <Confetti />
+      {step === 'podium' && <EndPodium pub={pub} />}
+      {step === 'trophees' && <Trophies pub={pub} />}
+      {step === 'gage' && pub.gage && <GageSlot gage={pub.gage} onReroll={() => game.rerollGage()} />}
+      <div className="row center-row end-actions">
+        {n < steps.length - 1 && <button className="btn btn-primary" onClick={() => setN(n + 1)}>{steps[n + 1] === 'trophees' ? '🏅 Les trophées' : '🎲 Le gage'} →</button>}
+        {n > 0 && <button className="btn" onClick={() => setN(n - 1)}>← Retour</button>}
+        <button className="btn" onClick={() => setSoiree(true)}>🌙 Classement de la soirée</button>
+        {game.settings.gages && <button className="btn btn-ghost" onClick={() => setGagesOpen(true)}>✏️ Mes gages</button>}
+        <button className="btn btn-primary" onClick={() => game.backToLobby()}>🔁 Rejouer avec les mêmes joueurs</button>
+        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>Retour à mes blind tests</button>
+      </div>
+      {soiree && <SoireeModal onClose={() => setSoiree(false)} />}
+      {gagesOpen && <GagesModal onClose={() => setGagesOpen(false)} />}
+    </div>
+  );
+}
+
+function EndPodium({ pub }: { pub: PubState }) {
   const [a, b, c] = pub.players;
   const podium = [b, a, c];
   return (
-    <div className="end">
-      <Confetti />
+    <>
       <h1 className="zoom-in">🏆 Fin du blind test !</h1>
+      {pub.teams > 0 && <div className="end-teams"><TeamBars players={pub.players} teams={pub.teams} /></div>}
       <div className="podium">
         {podium.map((p, i) => p && (
           <div key={p.pid} className={`podium-col p${[2, 1, 3][i]} slide-up`} style={{ animationDelay: `${[400, 900, 0][i]}ms` }}>
             <div className="podium-e">{p.emoji}</div>
-            <div className="podium-n">{p.name}</div>
+            <div className="podium-n" style={pub.teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</div>
             <div className="podium-s">{p.score} pts</div>
             <div className="podium-block">{[2, 1, 3][i]}</div>
           </div>
         ))}
       </div>
       {pub.players.length > 3 && (
-        <div className="rest">{pub.players.slice(3).map((p) => <PlayerChip key={p.pid} emoji={p.emoji} name={`${p.rank}. ${p.name}`} score={p.score} />)}</div>
+        <div className="rest">{pub.players.slice(3).map((p) => <PlayerChip key={p.pid} emoji={p.emoji} name={`${p.rank}. ${p.name}`} score={p.score} color={pub.teams ? TEAMS[p.team ?? 0].color : undefined} />)}</div>
       )}
-      <div className="row center-row">
-        <button className="btn btn-primary" onClick={() => game.backToLobby()}>🔁 Rejouer avec les mêmes joueurs</button>
-        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>Retour à mes blind tests</button>
-      </div>
-    </div>
+    </>
   );
 }
 
+/** Trophées : les cartes apparaissent une par une */
+function Trophies({ pub }: { pub: PubState }) {
+  return (
+    <>
+      <h1 className="zoom-in">🏅 Les trophées</h1>
+      <div className="trophy-grid">
+        {(pub.trophies ?? []).map((t, i) => (
+          <div key={t.id} className="trophy-card pop" style={{ animationDelay: `${300 + i * 900}ms` }}>
+            <div className="trophy-icon">{t.icon}</div>
+            <div className="trophy-title">{t.title}</div>
+            <div className="trophy-who">{t.emoji} {t.name}</div>
+            <div className="trophy-detail">{t.detail}</div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Gage : machine à sous qui défile puis s'arrête sur le gage tiré au sort */
+function GageSlot({ gage, onReroll }: { gage: PubGage; onReroll: () => void }) {
+  const [rows, setRows] = useState<string[]>(['', gage.text, '']);
+  const [spinning, setSpinning] = useState(true);
+  useEffect(() => {
+    const list = getGages();
+    const rnd = () => list[Math.floor(Math.random() * list.length)] ?? gage.text;
+    const t0 = Date.now();
+    let id = 0;
+    setSpinning(true);
+    const step = () => {
+      const el = Date.now() - t0;
+      if (el > 2600) { setRows([rnd(), gage.text, rnd()]); setSpinning(false); sfx.found(); return; }
+      setRows((r) => [r[1], r[2], rnd()]);
+      sfx.tick();
+      id = window.setTimeout(step, 70 + Math.pow(el / 2600, 2) * 320);
+    };
+    step();
+    return () => clearTimeout(id);
+  }, [gage.seq, gage.text]);
+  return (
+    <>
+      <h1 className="zoom-in">🎲 Gage pour {gage.label}</h1>
+      <div className={`slot ${spinning ? 'spinning' : 'done'}`}>
+        <div className="slot-row dim">{rows[0]}</div>
+        <div className="slot-row mid">{rows[1]}</div>
+        <div className="slot-row dim">{rows[2]}</div>
+      </div>
+      <div className="row center-row">
+        <button className="btn" disabled={spinning} onClick={onReroll}>🎲 Autre gage</button>
+      </div>
+    </>
+  );
+}
+
+function SoireeModal({ onClose }: { onClose: () => void }) {
+  const [s, setS] = useState(() => getSoiree());
+  return (
+    <Modal onClose={onClose}>
+      <h2>🌙 Classement de la soirée</h2>
+      <p className="muted">{s.games} partie{s.games > 1 ? 's' : ''} · 1er : 10 pts, 2e : 7, 3e : 5, 4e : 3, ensuite 1.</p>
+      {s.players.length === 0 ? <p>Pas encore de partie terminée.</p> : (
+        <div className="col" style={{ gap: 6 }}>
+          {s.players.map((p, i) => (
+            <div key={p.key} className="soiree-row">
+              <b>{i + 1}</b><span className="grow">{i === 0 && '👑 '}{p.name}</span>
+              <small className="muted">{p.wins} victoire{p.wins > 1 ? 's' : ''} · {p.games} partie{p.games > 1 ? 's' : ''}</small>
+              <b className="gold">{p.points} pts</b>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="row center-row">
+        <button className="btn btn-ghost" onClick={() => { if (confirm('Remettre le classement de la soirée à zéro ?')) { resetSoiree(); setS(getSoiree()); } }}>Remettre à zéro</button>
+        <button className="btn" onClick={onClose}>Fermer</button>
+      </div>
+    </Modal>
+  );
+}
+
+function GagesModal({ onClose }: { onClose: () => void }) {
+  const [list, setList] = useState(() => getGages());
+  const [text, setText] = useState('');
+  const save = (l: string[]) => { setList(l); setGages(l); };
+  const add = () => { const t = text.trim(); if (t) { save([...list, t.slice(0, 140)]); setText(''); } };
+  return (
+    <Modal onClose={onClose}>
+      <h2>✏️ Mes gages</h2>
+      <p className="muted small">{list.length} gages. Le dernier de la partie en reçoit un au hasard.</p>
+      <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input className="input" placeholder="Ajouter un gage…" maxLength={140} value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn btn-primary" disabled={!text.trim()}>Ajouter</button>
+      </form>
+      <div className="gage-list">
+        {list.map((g, i) => (
+          <div key={`${i}-${g}`} className="gage-item"><span className="grow">{g}</span><button className="btn btn-sm btn-ghost" title="Retirer" onClick={() => save(list.filter((_, j) => j !== i))}>✕</button></div>
+        ))}
+      </div>
+      <div className="row center-row">
+        <button className="btn btn-ghost" onClick={() => { resetGages(); setList(getGages()); }}>Remettre la liste de départ</button>
+        <button className="btn" onClick={onClose}>Fermer</button>
+      </div>
+    </Modal>
+  );
+}

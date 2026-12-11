@@ -148,9 +148,9 @@ export function useLatest<T>(v: T) {
 export const EMOJIS = ['🦊', '🐼', '🐸', '🐙', '🦄', '🐯', '🐵', '🐧', '🦖', '🐝', '🦉', '🐳', '🍕', '🌮', '🍩', '👽', '🤖', '👻', '🎃', '⭐', '🔥', '🌈', '🎸', '🥁', '🎺', '🎧', '😎', '🤠', '🥷', '🧙'];
 
 /** Joueurs en pastilles (salle d'attente, bas de l'écran) */
-export function PlayerChip({ emoji, name, score, dim, hot, children }: { emoji: string; name: string; score?: number; dim?: boolean; hot?: boolean; children?: ReactNode }) {
+export function PlayerChip({ emoji, name, score, dim, hot, color, children }: { emoji: string; name: string; score?: number; dim?: boolean; hot?: boolean; color?: string; children?: ReactNode }) {
   return (
-    <div className={`pchip ${dim ? 'dim' : ''} ${hot ? 'hot' : ''}`}>
+    <div className={`pchip ${dim ? 'dim' : ''} ${hot ? 'hot' : ''} ${color ? 'teamed' : ''}`} style={color ? { ['--team' as string]: color } : undefined}>
       <span className="pchip-e">{emoji}</span>
       <span className="pchip-n">{name}</span>
       {score !== undefined && <b className="pchip-s">{score}</b>}

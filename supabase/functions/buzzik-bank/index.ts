@@ -81,19 +81,25 @@ async function listAll(prefix: string): Promise<{ name: string; size: number }[]
 const ID = /^[a-z0-9-]{1,120}$/;
 const REPORT = /^reports\/[0-9]{13}-[0-9a-f]{8}\.json$/;
 
-async function readPlayed(): Promise<Record<string, number>> {
+/** strict : toute erreur autre que « fichier absent » lève une exception (sinon played-add écraserait l'historique) */
+async function readPlayed(strict: boolean): Promise<Record<string, number>> {
   const r = await storage(`/object/${BUCKET}/played.json`, { method: "GET" });
-  if (!r || !r.ok) { await r?.body?.cancel(); return {}; }
-  try {
-    const d = await r.json();
-    const out: Record<string, number> = {};
-    for (const [k, v] of Object.entries(d ?? {})) if (ID.test(k) && typeof v === "number") out[k] = v;
-    return out;
-  } catch { return {}; }
+  if (!r) { if (strict) throw new Error("lecture impossible"); return {}; }
+  if (!r.ok) {
+    const txt = await r.text().catch(() => "");
+    const missing = (r.status === 400 || r.status === 404) && /not.?found/i.test(txt);
+    if (strict && !missing) throw new Error("lecture impossible");
+    return {};
+  }
+  let d: unknown;
+  try { d = await r.json(); } catch { if (strict) throw new Error("lecture impossible"); return {}; }
+  const out: Record<string, number> = {};
+  if (d && typeof d === "object" && !Array.isArray(d)) for (const [k, v] of Object.entries(d)) if (ID.test(k) && typeof v === "number") out[k] = v;
+  return out;
 }
 
 async function writeJson(path: string, data: unknown) {
-  const r = await storage(`/object/${BUCKET}/${path}`, { method: "POST", headers: { "x-upsert": "true", "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const r = await storage(`/object/${BUCKET}/${path}`, { method: "POST", headers: { "x-upsert": "true", "Content-Type": "application/json", "cache-control": "no-cache" }, body: JSON.stringify(data) });
   if (!r || !r.ok) throw new Error("écriture impossible");
   await r.body?.cancel();
 }
@@ -132,11 +138,11 @@ Deno.serve(async (req) => {
         await new Promise((r) => setTimeout(r, 800));
         return reply(401, { error: "code" });
       }
-      if (action === "played-get") return reply(200, { played: await readPlayed() });
+      if (action === "played-get") return reply(200, { played: await readPlayed(false) });
       if (action === "played-add") {
         const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String) : [];
         if (!ids.length || ids.length > 200 || ids.some((id) => !ID.test(id))) return reply(400, { error: "ids refusés" });
-        const played = await readPlayed();
+        const played = await readPlayed(true);
         const now = Date.now();
         for (const id of ids) played[id] = now;
         // on garde les 5000 plus récents (la banque en compte ~1600)
@@ -196,6 +202,7 @@ Deno.serve(async (req) => {
     }
     return reply(400, { error: "action inconnue" });
   } catch (e) {
-    return reply(500, { error: String((e as Error)?.message ?? e) });
+    console.error(e);
+    return reply(500, { error: "erreur serveur" });
   }
 });
