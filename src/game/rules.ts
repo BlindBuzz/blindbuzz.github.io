@@ -1,4 +1,5 @@
-import type { SpecialKind } from '../net/protocol';
+import type { PubHint, SpecialKind } from '../net/protocol';
+import type { Category, Filters, Track } from '../types';
 
 // Règles pures du jeu (sans état, faciles à tester) : manches spéciales, multiplicateurs, équipes.
 
@@ -102,4 +103,94 @@ export function pickSpecial(o: PickOpts): SpecialKind | undefined {
 export function artistParts(artist: string): string[] {
   const parts = artist.split(/\s*(?:,|&|\/|\bfeat\.?|\bft\.?|\bet\b)\s*/i).map((s) => s.trim()).filter(Boolean);
   return [artist, ...parts];
+}
+
+// ---------- « Rejouer » : nouvelle liste ----------
+
+/**
+ * Tire `count` identifiants en évitant `exclude` (ce qui vient d'être joué).
+ * Si l'exclusion en laisse trop peu, on complète avec un tirage sans exclusion (les nouveaux passent en premier).
+ */
+export function drawIds(pick: (exclude: Set<string>) => string[], count: number, exclude: Set<string>): string[] {
+  const fresh = pick(exclude);
+  if (fresh.length >= count) return fresh;
+  const seen = new Set(fresh);
+  const rest = pick(new Set()).filter((id) => !seen.has(id));
+  return [...fresh, ...rest.slice(0, count - fresh.length)];
+}
+
+export interface ReplayOpts {
+  /** liste de la partie qui vient de finir */
+  trackIds: string[];
+  infinite: boolean;
+  gen?: { filters: Filters; count: number };
+  /** extraits réellement joués (à ne pas retirer d'office) */
+  played: string[];
+  /** tirage selon des critères, sans les `exclude` */
+  pick: (filters: Filters, count: number, exclude: Set<string>) => string[];
+  shuffle: <T>(a: T[]) => T[];
+}
+
+/**
+ * Liste de la partie suivante quand on rejoue :
+ * partie infinie = vide (le moteur la remplit), partie tirée au sort = nouveau tirage, blind test fait à la main = même liste mélangée.
+ */
+export function replayIds(o: ReplayOpts): string[] {
+  if (o.infinite) return [];
+  if (!o.gen) return o.shuffle(o.trackIds);
+  const { filters, count } = o.gen;
+  return drawIds((ex) => o.pick(filters, count, ex), count, new Set(o.played));
+}
+
+// ---------- étiquette « ce qu'on cherche » ----------
+
+/** Catégories où l'extrait est, par défaut, la musique de l'œuvre (et où il peut aussi y avoir des répliques) */
+export const MUSIC_OF_WORK: Category[] = ['film', 'serie', 'dessin-anime', 'anime'];
+
+export interface GameMix {
+  /** la partie mélange plusieurs catégories */
+  multiCat: boolean;
+  /** la partie contient au moins une réplique */
+  hasReplique: boolean;
+}
+
+/**
+ * Ce que contient la partie. Avec `filters` (partie infinie), le mélange se déduit des critères :
+ * aucune catégorie ou plusieurs = mélange ; `tracks` = les extraits possibles.
+ */
+export function gameMix(tracks: Pick<Track, 'category' | 'kind'>[], filters?: Filters): GameMix {
+  const multiCat = filters ? filters.categories.length !== 1 : new Set(tracks.map((t) => t.category)).size > 1;
+  return { multiCat, hasReplique: tracks.some((t) => t.kind === 'replique') };
+}
+
+/** Étiquette d'une musique, ou rien s'il n'y a rien à dire */
+export function trackHint(t: Pick<Track, 'category' | 'kind'> | undefined, mix: GameMix): PubHint | undefined {
+  if (!t) return undefined;
+  const replique = t.kind === 'replique';
+  const showKind = replique || (MUSIC_OF_WORK.includes(t.category) && (mix.hasReplique || mix.multiCat));
+  if (!mix.multiCat && !showKind) return undefined;
+  return { category: t.category, kind: replique ? 'replique' : undefined, showCat: mix.multiCat, showKind };
+}
+
+/** Morceaux de l'étiquette dans l'ordre d'affichage : catégorie, puis réplique ou musique */
+export function hintParts(h: PubHint): { cat?: Category; kind?: 'replique' | 'musique' }[] {
+  const out: { cat?: Category; kind?: 'replique' | 'musique' }[] = [];
+  if (h.showCat) out.push({ cat: h.category });
+  if (h.showKind) out.push({ kind: h.kind === 'replique' ? 'replique' : 'musique' });
+  return out;
+}
+
+// ---------- vote « Encore ! » ----------
+
+/** Un clic vote, un second clic annule */
+export function toggleVote(votes: string[], pid: string): string[] {
+  return votes.includes(pid) ? votes.filter((v) => v !== pid) : [...votes, pid];
+}
+
+/** Majorité stricte (plus de la moitié) des joueurs connectés ; seuls les votes des joueurs connectés comptent */
+export function encoreState(votes: string[], onlinePids: string[]): { count: number; need: number; reached: boolean } {
+  const online = new Set(onlinePids);
+  const count = new Set(votes.filter((v) => online.has(v))).size;
+  const need = Math.floor(online.size / 2) + 1;
+  return { count, need, reached: online.size > 0 && count >= need };
 }

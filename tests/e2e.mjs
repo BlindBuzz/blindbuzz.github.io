@@ -37,6 +37,7 @@ async function game(mode) {
   const ctx = await browser.createBrowserContext();
   const host = await ctx.newPage();
   watch(host, `écran(${mode})`);
+  host.on('dialog', (d) => d.accept());
   await host.setViewport({ width: 1366, height: 768 });
   await host.goto(`${BASE}#/host`, { waitUntil: 'networkidle0' });
   const bank = await host.evaluate(async () => (await (await fetch('bank/bank.json')).json()).tracks);
@@ -45,6 +46,7 @@ async function game(mode) {
   await host.evaluate((id, ids, mode) => {
     const now = Date.now();
     localStorage.setItem('buzzik.tests', JSON.stringify([{ id, name: `Test ${mode}`, trackIds: ids, createdAt: now, updatedAt: now,
+      gen: { filters: { categories: [], difficulties: [], keywords: [] }, count: 3 },
       settings: { mode, listenTime: mode === 'buzzer' ? 8 : 6, revealTime: 2, answerTime: 3, pointsRight: 2, pointsWrong: 0, typedScoring: 'rapidite', maxPoints: 10, showWrong: true, scoresEvery: 2, volume: 0.5, teams: 0, specials: false, finalTriple: true, gages: true } }]));
   }, id, ids, mode);
   await host.goto(`${BASE}#/run/${id}`, { waitUntil: 'networkidle0' });
@@ -119,6 +121,45 @@ async function game(mode) {
     const scores = await host.evaluate(() => [...document.querySelectorAll('.podium-col')].map((c) => c.innerText.replace(/\n/g, ' ')));
     console.log('[buzzer] podium', scores);
     if (!scores.some((s) => s.includes('Alice') && s.includes('4 pts'))) throw new Error('Alice devrait avoir 4 pts');
+
+    // ----- rejouer : mêmes joueurs, NOUVELLES musiques (le blind test a des critères de tirage `gen`) -----
+    await clickText(host, 'Rejouer avec les mêmes joueurs');
+    await waitPhase(host, 'lobby');
+    await wf(host, () => document.querySelectorAll('.lobby-player').length === 2);
+    await wf(A, () => document.body.innerText.includes('Tu es dans la partie'));
+    await shot(host, 'buzzer-8-rejouer-salle');
+    await clickText(host, 'Lancer le blind test');
+    await waitPhase(host, 'listen');
+    const again = await host.evaluate(() => JSON.parse(localStorage.getItem('buzzik.game')).s.trackIds);
+    if (again.length !== 3 || again.some((x) => ids.includes(x))) throw new Error(`Rejouer devrait tirer 3 autres musiques : ${again} / ${ids}`);
+    console.log('[buzzer] rejouer : nouvelles musiques', again.join(', '));
+    await clickText(host, 'Terminer');
+    await waitPhase(host, 'end');
+
+    // ----- changer de thème depuis l'écran de fin : joueurs gardés, nom du thème, même adresse de partie -----
+    const hashBefore = await host.evaluate(() => location.hash);
+    await clickText(host, 'Changer de thème');
+    await wf(host, () => !!document.querySelector('.modal .theme-main'));
+    await shot(host, 'buzzer-9-changer-theme');
+    await clickText(host, 'Tout mélangé', '.modal .theme-main');
+    await waitPhase(host, 'lobby');
+    await wf(host, () => document.querySelectorAll('.lobby-player').length === 2 && document.querySelector('.stage-title')?.textContent === 'Tout mélangé');
+    if ((await host.evaluate(() => location.hash)) !== hashBefore) throw new Error("L'adresse de la partie ne doit pas changer");
+    await wf(A, () => document.body.innerText.includes('Tu es dans la partie'));
+    
+
+    // ----- depuis la salle d'attente, en partie sans fin : l'étiquette « ce qu'on cherche » (catégories mélangées) -----
+    await clickText(host, 'Changer de thème');
+    await clickText(host, '∞', '.modal .seg-btn');
+    await clickText(host, 'Tout mélangé', '.modal .theme-main');
+    await wf(host, () => document.querySelectorAll('.lobby-player').length === 2 && document.querySelector('.stage-title')?.textContent === 'Tout mélangé');
+    await clickText(host, 'Lancer le blind test');
+    await waitPhase(host, 'listen');
+    await wf(host, () => !!document.querySelector('.stage-main .hint-pill'));
+    await wf(A, () => !!document.querySelector('.phone-main .hint-pill'));
+    await shot(host, 'buzzer-10-etiquette');
+    await shot(A, 'buzzer-10-tel-etiquette');
+    console.log('[buzzer] étiquette :', await host.$eval('.stage-main .hint-pill', (e) => e.textContent));
   } else {
     const t1 = bank[0];
     await waitPhase(A, 'listen');

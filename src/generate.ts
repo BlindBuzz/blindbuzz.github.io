@@ -15,30 +15,106 @@ export interface Request {
   summary: string;
 }
 
+// Studios, styles, consoles (Disney, rap, Nintendo…) ne sont PAS des catégories : ce sont des sous-genres (tags des extraits),
+// sinon « dessins animés sans Disney » ou « chansons sans rap » seraient impossibles.
 const CAT_WORDS: [RegExp, Category][] = [
   [/\b(films?|cinema|cine|movies?|blockbusters?)\b/, 'film'],
   [/\b(series?|sitcoms?|tv shows?)\b/, 'serie'],
-  [/\b(dessins? animes?|disney|pixar|dreamworks|cartoons?|animation)\b/, 'dessin-anime'],
+  [/\b(dessins? animes?|cartoons?)\b/, 'dessin-anime'],
   [/\b(animes?|mangas?|japanimation)\b/, 'anime'],
-  [/\b(jeux? videos?|jv|gaming|video ?games?|nintendo|playstation|retro ?gaming)\b/, 'jeu-video'],
-  [/\b(chansons?|tubes?|hits?|pop|rap|rock|variete|musiques? actuelles?)\b/, 'chanson'],
-  [/\b(generiques? tv|emissions?|pubs?|publicites?|television)\b/, 'tv'],
+  [/\b(jeux? videos?|jv|gaming|video ?games?|retro ?gaming)\b/, 'jeu-video'],
+  [/\b(chansons?|tubes?|hits?|musiques? actuelles?)\b/, 'chanson'],
+  [/\b(generiques? tv|emissions?|television)\b/, 'tv'],
 ];
 
 const STOP = new Set(('blind test tests un une des de du le la les et ou avec sans pour sur que qui je veux voudrais fais fait genere generer cree creer moi nous '
   + 'facile faciles simple simples moyen moyens normal difficile difficiles dur durs hard expert experts compliques complique hardcore tres trop assez '
   + 'musiques musique extraits extrait morceaux morceau titres titre sons son questions question manches manche annees annee ans recents recent anciens ancien vieux '
-  + 'infini infinie sans fin melange mix tout tous toutes niveau niveaux partie').split(' '));
+  + 'infini infinie sans fin melange mix tout tous toutes niveau niveaux partie mais seulement uniquement que juste style genre type').split(' '));
+
+/** Mots qui relient deux sous-genres en « l'un ou l'autre » (« Pixar et DreamWorks ») */
+const LINK = new Set(['et', 'ou', 'ni', 'plus']);
+/** Mots qui ouvrent une exclusion ; « pas de », « à part », « mais pas » sur deux mots */
+const NEG1 = new Set(['sans', 'sauf', 'hors', 'excepte', 'exceptes', 'except', 'without', 'excluding', 'aucun', 'aucune']);
+const NEG2 = new Set(['pas de', 'pas d', 'a part', 'mais pas', 'pas les', 'pas du', 'pas des', 'en dehors']);
+/** Petits mots qu'on traverse dans une exclusion (« sans les Disney ni les Pixar ») */
+const FILL = new Set(['le', 'la', 'les', 'l', 'de', 'du', 'des', 'd', 'un', 'une', 'et', 'ni', 'ou', 'aucun', 'aucune', 'trucs', 'truc']);
+
+const catOf = (words: string): Category | undefined => {
+  const t = ` ${words} `;
+  for (const [re, c] of CAT_WORDS) {
+    if (c === 'anime' && /dessins? animes?/.test(t)) continue;
+    if (re.test(t)) return c;
+  }
+  return undefined;
+};
+
+/** Index des mots de la banque (saga, titre, artiste, tags), pour reconnaître un mot de la demande */
+function hayOf(bank: Track[]): string[] {
+  return bank.map((t) => ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' '))} `);
+}
+const isKeyword = (w: string, hay: string[]) => w.length >= 2 && !STOP.has(w) && !/^\d+$/.test(w) && (w.length >= 3 || /^(dc|ps\d|gta|rpg|fps|jv)$/.test(w)) && hay.some((h) => h.includes(` ${w}`));
 
 /** Les mots de la demande qui correspondent à une saga / un tag / un titre de la banque */
 function keywordsIn(text: string, bank: Track[]): string[] {
-  const words = text.split(' ').filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w));
-  const hay = bank.map((t) => normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' ')));
-  return [...new Set(words.filter((w) => hay.some((h) => ` ${h} `.includes(` ${w}`))))];
+  const hay = hayOf(bank);
+  return [...new Set(text.split(' ').filter((w) => isKeyword(w, hay)))];
+}
+
+/**
+ * Lit les exclusions (« sans Disney », « tout sauf les jeux vidéo », « pas de rap ni de rock ») et les retire de la phrase.
+ * « sans fin » n'est pas une exclusion (partie infinie).
+ */
+function readExclusions(words: string[], hay: string[]) {
+  const exclude: string[] = [];
+  const excludeCategories: Category[] = [];
+  const keep = words.map(() => true);
+  for (let i = 0; i < words.length; i++) {
+    const two = `${words[i]} ${words[i + 1] ?? ''}`;
+    const n = NEG2.has(two) ? 2 : NEG1.has(words[i]) ? 1 : 0;
+    if (!n || (words[i] === 'sans' && /^(fin|limite)$/.test(words[i + 1] ?? ''))) continue;
+    let j = i + n;
+    let found = false;
+    while (j < words.length) {
+      const w = words[j];
+      const pair = `${w} ${words[j + 1] ?? ''}`;
+      const c2 = catOf(pair);
+      if (c2 && !catOf(w)) { if (!excludeCategories.includes(c2)) excludeCategories.push(c2); j += 2; found = true; continue; }
+      const c = catOf(w);
+      if (c) { if (!excludeCategories.includes(c)) excludeCategories.push(c); j++; found = true; continue; }
+      if (isKeyword(w, hay)) { if (!exclude.includes(w)) exclude.push(w); j++; found = true; continue; }
+      if (FILL.has(w)) { j++; continue; }
+      break;
+    }
+    if (!found) continue;
+    // on rend les petits mots de liaison de la fin (« sans Disney et années 90 » : « et » n'appartient pas à l'exclusion)
+    while (j > i + n && FILL.has(words[j - 1])) j--;
+    for (let k = i; k < j; k++) keep[k] = false;
+    i = j - 1;
+  }
+  return { rest: words.filter((_, k) => keep[k]), exclude, excludeCategories };
+}
+
+/** Sous-genres demandés, en groupes : mots collés = ET (« rap français »), reliés par « et / ou / , » = OU (« Pixar et DreamWorks ») */
+function keywordGroups(words: string[], hay: string[]): string[][] {
+  const groups: string[][] = [];
+  let linked = false;
+  for (const w of words) {
+    if (LINK.has(w)) { linked = true; continue; }
+    if (!isKeyword(w, hay)) continue;
+    const last = groups[groups.length - 1];
+    if (last && linked) { if (!last.includes(w)) last.push(w); }
+    else if (!groups.some((g) => g.includes(w))) groups.push([w]);
+    linked = false;
+  }
+  return groups;
 }
 
 export function parseRequest(raw: string, bank: Track[]): Request {
-  const text = ` ${normalize(raw).replace(/\bjeu video\b/g, 'jeux videos')} `;
+  const hay = hayOf(bank);
+  const norm = normalize(raw.replace(/,/g, ' et ')).replace(/\bjeu video\b/g, 'jeux videos');
+  const { rest, exclude, excludeCategories } = readExclusions(norm.split(' '), hay);
+  const text = ` ${rest.join(' ')} `;
   const categories: Category[] = [];
   for (const [re, c] of CAT_WORDS) {
     // « dessins animés » ne doit pas compter comme « animés » (japonais)
@@ -72,27 +148,48 @@ export function parseRequest(raw: string, bank: Track[]): Request {
     if (n >= 3 && n <= 300 && !(yearFrom && (n === yearFrom % 100 || n === yearFrom))) count = n;
   }
 
-  // les mots de catégorie ne sont pas des mots-clés
-  const kwText = CAT_WORDS.reduce((t, [re]) => t.replace(new RegExp(re.source, 'g'), ' '), text);
-  const keywords = keywordsIn(kwText.trim(), bank);
+  // les mots de catégorie ne sont pas des mots-clés (on garde les mots de liaison pour former les groupes)
+  const kwText = CAT_WORDS.reduce((t, [re]) => t.replace(new RegExp(re.source, 'g'), ' '), text).replace(/\s+/g, ' ').trim();
+  const groups = keywordGroups(kwText.split(' '), hay);
+  const keywords = groups.flat();
   const filters: Filters = { categories, difficulties, yearFrom, yearTo, keywords };
+  if (groups.length > 1) filters.groups = groups;
+  if (exclude.length) filters.exclude = exclude;
+  if (excludeCategories.length) filters.excludeCategories = excludeCategories.filter((c) => !categories.includes(c));
+  if (!filters.excludeCategories?.length) delete filters.excludeCategories;
   return { filters, count, infinite, summary: describe(filters, infinite ? 0 : count) };
 }
 
 export function describe(f: Filters, count: number): string {
   const parts: string[] = [];
   parts.push(f.categories.length ? f.categories.map((c) => CATEGORIES[c].plural).join(' + ') : 'Tout');
+  if (f.excludeCategories?.length) parts.push(`sauf ${f.excludeCategories.map((c) => CATEGORIES[c].plural).join(', ')}`);
   if (f.difficulties.length && f.difficulties.length < 3) parts.push(f.difficulties.map((d) => ['', 'facile', 'moyen', 'difficile'][d]).join(' / '));
   if (f.yearFrom && f.yearTo) parts.push(`${f.yearFrom}–${f.yearTo}`);
   else if (f.yearFrom) parts.push(`depuis ${f.yearFrom}`);
   else if (f.yearTo) parts.push(`avant ${f.yearTo + 1}`);
-  if (f.keywords.length) parts.push(`« ${f.keywords.join(', ')} »`);
+  if (f.groups?.length) parts.push(f.groups.map((g) => `« ${g.join(' ou ')} »`).join(' + '));
+  else if (f.keywords.length) parts.push(`« ${f.keywords.join(', ')} »`);
+  if (f.exclude?.length) parts.push(`sans « ${f.exclude.join(', ')} »`);
   parts.push(count ? `${count} musiques` : 'sans fin');
   return parts.join(' · ');
 }
 
 export function matches(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean } = {}): boolean {
   if (f.categories.length && !f.categories.includes(t.category)) return false;
+  if (f.excludeCategories?.includes(t.category)) return false;
+  if (f.exclude?.length || f.groups?.length) {
+    const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' '))} `;
+    if (f.exclude?.some((k) => hay.includes(` ${k}`))) return false;
+    if (f.groups?.length) {
+      if (!f.groups.every((g) => g.some((k) => hay.includes(` ${k}`)))) return false;
+      return matchesRest(t, { ...f, keywords: [] }, opts);
+    }
+  }
+  return matchesRest(t, f, opts);
+}
+
+function matchesRest(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean }): boolean {
   if (!opts.ignoreDifficulty && f.difficulties.length && !f.difficulties.includes(t.difficulty)) return false;
   if (f.yearFrom && (!t.year || t.year < f.yearFrom)) return false;
   if (f.yearTo && (!t.year || t.year > f.yearTo)) return false;

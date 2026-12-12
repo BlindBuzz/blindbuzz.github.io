@@ -459,7 +459,7 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .pop, .zoom-in, .slide-in, .slide-up, .drop, .drop-big, .fx-good, .fx-bad, .shake, .stagger-up, .stagger-in, .stagger-fade, .phase-view, .phone-main, .modal, .buzz-card, .buzz-emoji,
-  .special-banner, .special-badge, .podium-col > *, .cover-flip, .tw, .pts-fly, .pchip-s.bump, .pchip.hot, .rank-arrow, .lock-ico, .buzzer.locked, .ring span.ring-tick, .soiree-card .soiree-row,
+  .special-banner, .special-badge, .hint-pill, .encore-count, .encore-btn, .encore-ico, .encore-banner, .podium-col > *, .cover-flip, .tw, .pts-fly, .pchip-s.bump, .pchip.hot, .rank-arrow, .lock-ico, .buzzer.locked, .ring span.ring-tick, .soiree-card .soiree-row,
   .work-card.big .work-info > *, .stage.phase-buzz .stage-main, .stage.bad-on .stage-main, .score-row { animation: fade-in .2s linear both !important; }
   .burst, .rain, .confetti, .notes, .sp-fx, .ripple, .buzz-wave, .vinyl-glow, .intro-flash, .bad-flash, .buzz-flash, .react-fly, .express-go::after, .buzzer.locked::after { display: none !important; }
   .spin .vinyl, .spin .vinyl-label, .eq span, .ring.urgent, .ring.urgent::after, .lobby-join .qr, .buzzer-wrap, .sp-icon { animation: none !important; }
@@ -507,6 +507,21 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .sp-bonus { --sp: #b197fc; }
 .sp-final { --sp: #ff3d3d; }
 .special-badge { --sp: var(--accent2); position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 6px 18px; border-radius: 999px; font-weight: 800; font-size: 1.25em; background: color-mix(in srgb, var(--sp) 80%, #000); border: 2px solid var(--sp); white-space: nowrap; animation: badge-in var(--dur-3) var(--ease-spring) both; }
+/* étiquette « ce qu'on cherche » : lisible de loin sur le grand écran, discrète sur le téléphone */
+.hint-pill { position: absolute; top: 4px; left: 24px; z-index: 3; display: inline-flex; align-items: center; gap: 10px; padding: 8px 20px; border-radius: 999px; font-weight: 800; font-size: 1.5em; white-space: nowrap; background: rgba(0,0,0,.55); border: 2px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.35); animation: pop-in var(--dur-3) var(--ease-spring) both; }
+.hint-pill.is-replique { border-color: var(--gold); }
+/* vote « Encore ! » : compteur discret sur le grand écran, bouton sur le téléphone */
+.encore-count { position: absolute; top: 4px; right: 24px; z-index: 3; padding: 4px 14px; border-radius: 999px; font-weight: 800; font-size: 1.2em; background: rgba(0,0,0,.45); border: 1px solid var(--line); animation: bump var(--dur-3) var(--ease-spring); }
+.encore-banner { position: absolute; bottom: 8px; left: 50%; translate: -50% 0; z-index: 3; padding: 8px 22px; border-radius: 999px; font-weight: 800; font-size: 1.4em; white-space: nowrap; background: color-mix(in srgb, var(--accent2) 80%, #000); border: 2px solid var(--accent2); }
+.encore-banner.small { position: static; translate: none; font-size: 1em; padding: 6px 14px; }
+.encore-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: rgba(0,0,0,.3); color: inherit; font: inherit; font-weight: 700; cursor: pointer; transition: transform var(--dur-1) var(--ease-spring), background var(--dur-2); touch-action: manipulation; }
+.encore-btn:active { transform: scale(.94); }
+.encore-btn.on { background: var(--accent2); border-color: transparent; color: #fff; }
+.encore-btn small { opacity: .8; }
+.encore-ico { display: inline-block; animation: pop-in var(--dur-3) var(--ease-bounce) both; }
+.hint-dot { opacity: .55; }
+.hint-row { display: flex; justify-content: center; margin-bottom: 12px; }
+.phone .hint-pill { position: static; font-size: .9em; padding: 4px 12px; gap: 6px; font-weight: 700; box-shadow: none; background: rgba(0,0,0,.3); }
 .phone .special-badge { position: static; transform: none; display: inline-block; font-size: 1em; animation: pop-in var(--dur-3) var(--ease-spring) both; }
 .special-row { display: flex; justify-content: center; margin-bottom: 10px; }
 .intro-num.with-special { font-size: clamp(5em, 18vh, 10em); }

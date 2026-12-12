@@ -124,7 +124,7 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
   const launch = (name: string, filters: Filters, n: number, infinite = false) => {
     const t = infinite
       ? newTest({ name, infinite: filters, settings: settings() })
-      : newTest({ name, trackIds: pickTracks(tracks, filters, n).tracks.map((x) => x.id), settings: settings() });
+      : newTest({ name, trackIds: pickTracks(tracks, filters, n).tracks.map((x) => x.id), gen: { filters, count: n }, settings: settings() });
     if (!infinite && !t.trackIds.length) return;
     setTempShared(t);
     go(`/run/${t.id}`);
@@ -221,6 +221,7 @@ function Generator({ tracks }: { tracks: Track[] }) {
       name: `Blind test ${name.charAt(0).toLowerCase()}${name.slice(1)}`.slice(0, 60),
       trackIds: res!.req.infinite ? [] : res!.tracks.map((t) => t.id),
       infinite: res!.req.infinite ? res!.req.filters : undefined,
+      gen: res!.req.infinite ? undefined : { filters: res!.req.filters, count: res!.req.count },
       prompt: text.trim(),
       settings: lastSettings(),
     });

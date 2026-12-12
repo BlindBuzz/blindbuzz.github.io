@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { artistParts, balanceTeams, bonusPoints, leastFilledTeam, pickSpecial, scaled, specialMult, teamTotals } from './rules';
+import { artistParts, balanceTeams, bonusPoints, drawIds, gameMix, hintParts, leastFilledTeam, pickSpecial, encoreState, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint } from './rules';
+import type { Filters } from '../types';
 
 /** générateur « au hasard » prévisible */
 const seq = (...v: number[]) => { let i = 0; return () => v[i++ % v.length]; };
@@ -82,5 +83,103 @@ describe('artiste', () => {
   it('accepte chaque artiste d\'un duo', () => {
     expect(artistParts('Daft Punk & Pharrell Williams')).toEqual(['Daft Punk & Pharrell Williams', 'Daft Punk', 'Pharrell Williams']);
     expect(artistParts('Hans Zimmer')).toEqual(['Hans Zimmer', 'Hans Zimmer']);
+  });
+});
+
+// ---------- rejouer ----------
+const F: Filters = { categories: [], difficulties: [], keywords: [] };
+const ids = (n: number) => Array.from({ length: n }, (_, i) => 't' + i);
+/** banque factice : tire les premiers identifiants hors exclusion */
+const bankPick = (all: string[]) => (_f: Filters, n: number, ex: Set<string>) => all.filter((id) => !ex.has(id)).slice(0, n);
+const rev = <T,>(a: T[]) => [...a].reverse();
+
+describe('rejouer : nouvelle liste', () => {
+  it('drawIds évite ce qui vient d\'être joué quand la banque le permet', () => {
+    const all = ids(10);
+    const out = drawIds((ex) => all.filter((i) => !ex.has(i)).slice(0, 4), 4, new Set(['t0', 't1']));
+    expect(out).toEqual(['t2', 't3', 't4', 't5']);
+  });
+  it('drawIds complète sans exclusion quand il en manque (les nouveaux d\'abord, sans doublon)', () => {
+    const all = ids(5);
+    const out = drawIds((ex) => all.filter((i) => !ex.has(i)).slice(0, 4), 4, new Set(['t0', 't1', 't2']));
+    expect(out).toEqual(['t3', 't4', 't0', 't1']);
+  });
+  it('partie tirée au sort : nouveau tirage sans les extraits joués', () => {
+    const all = ids(40);
+    const out = replayIds({ trackIds: all.slice(0, 10), infinite: false, gen: { filters: F, count: 10 }, played: all.slice(0, 10), pick: bankPick(all), shuffle: rev });
+    expect(out).toEqual(all.slice(10, 20));
+  });
+  it('banque trop petite : on retombe sur les mêmes extraits plutôt que de ne rien jouer', () => {
+    const all = ids(10);
+    const out = replayIds({ trackIds: all, infinite: false, gen: { filters: F, count: 10 }, played: all, pick: bankPick(all), shuffle: rev });
+    expect(out.sort()).toEqual([...all].sort());
+  });
+  it('blind test fait à la main : même liste, autre ordre', () => {
+    const list = ids(5);
+    const out = replayIds({ trackIds: list, infinite: false, played: list, pick: bankPick(list), shuffle: rev });
+    expect(out).toEqual(rev(list));
+    expect(list).toEqual(ids(5));
+  });
+  it('partie infinie : liste vide (le moteur la remplit)', () => {
+    expect(replayIds({ trackIds: ids(3), infinite: true, played: ids(3), pick: bankPick([]), shuffle: rev })).toEqual([]);
+  });
+});
+
+// ---------- étiquette « ce qu'on cherche » ----------
+describe('étiquette de la musique', () => {
+  const film = { category: 'film' as const };
+  const filmRep = { category: 'film' as const, kind: 'replique' as const };
+  const jeu = { category: 'jeu-video' as const };
+
+  it('gameMix : plusieurs catégories ou une réplique', () => {
+    expect(gameMix([film, film])).toEqual({ multiCat: false, hasReplique: false });
+    expect(gameMix([film, jeu])).toEqual({ multiCat: true, hasReplique: false });
+    expect(gameMix([film, filmRep])).toEqual({ multiCat: false, hasReplique: true });
+  });
+  it('gameMix en partie infinie : déduit des critères (aucune ou plusieurs catégories = mélange)', () => {
+    expect(gameMix([film], { ...F, categories: ['film'] }).multiCat).toBe(false);
+    expect(gameMix([film], { ...F, categories: [] }).multiCat).toBe(true);
+    expect(gameMix([film], { ...F, categories: ['film', 'serie'] }).multiCat).toBe(true);
+  });
+  it('une seule catégorie sans réplique : rien à afficher', () => {
+    expect(trackHint(film, gameMix([film, film]))).toBeUndefined();
+  });
+  it('catégorie seulement si plusieurs catégories ; « Musique » pour un film dans un mélange', () => {
+    const h = trackHint(film, gameMix([film, jeu]))!;
+    expect(hintParts(h)).toEqual([{ cat: 'film' }, { kind: 'musique' }]);
+    expect(hintParts(trackHint(jeu, gameMix([film, jeu]))!)).toEqual([{ cat: 'jeu-video' }]);
+  });
+  it('une réplique est toujours signalée, même dans une partie d\'une seule catégorie', () => {
+    const mix = gameMix([film, filmRep]);
+    expect(hintParts(trackHint(filmRep, mix)!)).toEqual([{ kind: 'replique' }]);
+    expect(hintParts(trackHint(film, mix)!)).toEqual([{ kind: 'musique' }]);
+    expect(hintParts(trackHint(filmRep, gameMix([filmRep]))!)).toEqual([{ kind: 'replique' }]);
+  });
+  it('mélange avec réplique : « Film · Réplique » et « Film · Musique »', () => {
+    const mix = gameMix([film, filmRep, jeu]);
+    expect(hintParts(trackHint(filmRep, mix)!)).toEqual([{ cat: 'film' }, { kind: 'replique' }]);
+    expect(hintParts(trackHint(film, mix)!)).toEqual([{ cat: 'film' }, { kind: 'musique' }]);
+  });
+  it('pas de piste : pas d\'étiquette', () => {
+    expect(trackHint(undefined, gameMix([]))).toBeUndefined();
+  });
+});
+
+// ---------- vote « Encore ! » ----------
+describe('vote Encore !', () => {
+  it('un clic vote, un second clic annule', () => {
+    expect(toggleVote([], 'a')).toEqual(['a']);
+    expect(toggleVote(['a', 'b'], 'a')).toEqual(['b']);
+  });
+  it('majorité stricte des joueurs connectés', () => {
+    expect(encoreState([], ['a', 'b', 'c', 'd'])).toEqual({ count: 0, need: 3, reached: false });
+    expect(encoreState(['a', 'b'], ['a', 'b', 'c', 'd']).reached).toBe(false); // 2 sur 4 : pas plus de la moitié
+    expect(encoreState(['a', 'b', 'c'], ['a', 'b', 'c', 'd']).reached).toBe(true);
+    expect(encoreState(['a'], ['a', 'b', 'c']).need).toBe(2);
+    expect(encoreState(['a'], ['a']).reached).toBe(true); // un seul joueur
+  });
+  it('les votes de joueurs partis ne comptent pas, ni les doublons ; personne de connecté = jamais', () => {
+    expect(encoreState(['a', 'z', 'a'], ['a', 'b', 'c'])).toEqual({ count: 1, need: 2, reached: false });
+    expect(encoreState(['a'], []).reached).toBe(false);
   });
 });

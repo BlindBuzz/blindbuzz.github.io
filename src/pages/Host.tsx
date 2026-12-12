@@ -3,10 +3,12 @@ import { bankUrl, freshLinks, useBank } from '../bank';
 import { buzzSound, sfx, TrackPlayer } from '../audio';
 import { CardView, Confetti, go, Modal, PlayerChip, QR, Ring, useNow, usePhoneBaseUrl } from '../components/common';
 import { Burst, CountUp, cssVars, Delayed, RankArrow, reduced, useFlip, useGrow, useStandings, type StandingRow } from '../components/fx';
+import { HintPill } from '../components/Hint';
 import { ReportForm } from '../components/ReportForm';
 import { SettingsForm } from '../components/SettingsForm';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
+import { ThemeModal } from '../components/ThemeModal';
 import { HostGame, type HostView } from '../game/engine';
 import { FLASH_MS, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
@@ -165,6 +167,19 @@ function Stage({ game }: { game: HostGame }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, paused, url, v?.s.roundId]);
 
+  // vote « Encore ! » gagné : l'extrait ne reboucle plus, il va jusqu'au bout et l'animateur-moteur repousse la fin de la fiche
+  const encoreReached = !!v?.pub.encore?.reached;
+  const encoreOn = !!v?.pub.encore?.on;
+  useEffect(() => {
+    if (phase !== 'reveal' || !encoreReached) return;
+    const p = player.current!;
+    if (encoreOn) { p.setLoop(false); return; }
+    const left = p.remainingMs();
+    if (left === undefined) return;
+    p.setLoop(false);
+    game.extendReveal(left);
+  }, [phase, encoreReached, encoreOn, v?.s.roundId, game]);
+
   // extrait éclair : la musique s'arrête au bout de 4 s d'écoute, le chrono continue
   useEffect(() => {
     if (phase !== 'listen' || special !== 'flash' || paused) return;
@@ -225,6 +240,12 @@ function Stage({ game }: { game: HostGame }) {
       </header>
 
       <main className="stage-main">
+        {pub.phase === 'reveal' && pub.encore && (pub.encore.count > 0 || pub.encore.on) && (
+          pub.encore.on
+            ? <div className="encore-banner pop">🎶 On écoute jusqu'au bout !</div>
+            : <div key={pub.encore.count} className="encore-count">🎶 {pub.encore.count}/{pub.encore.need}</div>
+        )}
+        {pub.hint && <HintPill key={pub.idx} hint={pub.hint} />}
         {showSpecial && pub.special && <SpecialBadge kind={pub.special} />}
         {/* chaque phase est dans un bloc qui apparaît en fondu (~250 ms) ; écoute et buzz partagent le même bloc */}
         <div className="phase-view" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -286,6 +307,7 @@ function Stage({ game }: { game: HostGame }) {
 // ---------- salle d'attente ----------
 function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: HostGame }) {
   const local = joinUrl.includes('?l=1');
+  const [themes, setThemes] = useState(false);
   const kick = (p: { pid: string; name: string }) => { if (confirm(`Retirer ${p.name} ?`)) game.kick(p.pid); };
   return (
     <div className="lobby">
@@ -331,10 +353,12 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
           </div>
         )}
         <div className="spacer" />
+        <button className="btn" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
         <button className="btn btn-primary btn-huge" disabled={!pub.players.length} onClick={() => { sfx.unlock(); game.start(); }}>
           ▶ Lancer le blind test
         </button>
         {!pub.players.length && <small className="muted center">Il faut au moins un joueur.</small>}
+        {themes && <ThemeModal game={game} onClose={() => setThemes(false)} />}
       </div>
     </div>
   );
@@ -512,6 +536,7 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
   const [n, setN] = useState(0);
   const [soiree, setSoiree] = useState(false);
   const [gagesOpen, setGagesOpen] = useState(false);
+  const [themes, setThemes] = useState(false);
   const step = steps[Math.min(n, steps.length - 1)];
   return (
     <div className={`end ${pub.teams ? 'compact' : ''}`}>
@@ -524,10 +549,12 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
         <button className="btn" onClick={() => setSoiree(true)}>🌙 Classement de la soirée</button>
         {game.settings.gages && <button className="btn btn-ghost" onClick={() => setGagesOpen(true)}>✏️ Mes gages</button>}
         <button className="btn btn-primary" onClick={() => game.backToLobby()}>🔁 Rejouer avec les mêmes joueurs</button>
+        <button className="btn" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
         <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>Retour à mes blind tests</button>
       </div>
       {soiree && <SoireeModal onClose={() => setSoiree(false)} />}
       {gagesOpen && <GagesModal onClose={() => setGagesOpen(false)} />}
+      {themes && <ThemeModal game={game} onClose={() => setThemes(false)} />}
     </div>
   );
 }

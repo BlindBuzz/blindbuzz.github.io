@@ -53,6 +53,30 @@ export interface PubGage {
   label: string;
 }
 
+/** Étiquette « ce qu'on cherche » pendant une musique (catégorie, réplique / musique) : pas un indice sur la réponse, c'est voulu */
+export interface PubHint {
+  category: Category;
+  kind?: 'replique';
+  /** afficher la catégorie (la partie mélange plusieurs catégories) */
+  showCat: boolean;
+  /** afficher « Réplique » ou « Musique » */
+  showKind: boolean;
+}
+
+/** Vote « 🎶 Encore ! » pendant la fiche de l'œuvre (public : ce n'est pas secret) */
+export interface PubEncore {
+  /** joueurs qui ont voté */
+  pids: string[];
+  /** votes de joueurs connectés */
+  count: number;
+  /** votes nécessaires (majorité stricte des joueurs connectés) */
+  need: number;
+  /** la majorité est atteinte */
+  reached: boolean;
+  /** la musique va jusqu'au bout (la fiche reste affichée) */
+  on: boolean;
+}
+
 export interface PubState {
   pin: string;
   title: string;
@@ -75,6 +99,10 @@ export interface PubState {
   teams: number;
   /** manche spéciale de cette musique */
   special?: SpecialKind;
+  /** vote « Encore ! » (seulement pendant la fiche) */
+  encore?: PubEncore;
+  /** étiquette de la musique en cours (intro / écoute / buzz) */
+  hint?: PubHint;
   /** joueurs bloqués pour cette musique (mauvaise réponse au buzzer) */
   blocked: string[];
   buzzer?: PubBuzzer;
@@ -109,6 +137,8 @@ export type Msg =
   | { t: 'guess'; pid: string; text: string; gid: number }
   | { t: 'team'; pid: string; team: number }
   | { t: 'react'; pid: string; e: string }
+  /** vote « Encore ! » (un clic = voter, un second = annuler) */
+  | { t: 'encore'; pid: string }
   // télécommande -> animateur
   | { t: 'remote'; key: string; cmd: RemoteCmd }
   | { t: 'remote-hello'; key: string; rid: string }

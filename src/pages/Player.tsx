@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CardView, Confetti, EMOJIS, go, Ring, useClockOffset, useNow } from '../components/common';
 import { Burst, CountUp, EmojiRain } from '../components/fx';
+import { HintPill } from '../components/Hint';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { scaled, TEAMS } from '../game/rules';
@@ -215,6 +216,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             <div className="mode-tip">{pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
+        {pub.hint && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} small /></div>}
         {pub.phase === 'intro' && (
           <div className="col center">
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
@@ -244,6 +246,17 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', '🎶']} />}
             <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pts` : pub.blocked.includes(me.pid) ? '❌ Raté' : '😶 Pas trouvé'}</div>
             <CardView card={pub.card} />
+            {pub.encore && (
+              pub.encore.on
+                ? <div className="encore-banner small pop">🎶 On écoute jusqu'au bout !</div>
+                : (
+                  <button type="button" className={`encore-btn ${pub.encore.pids.includes(me.pid) ? 'on' : ''}`} aria-pressed={pub.encore.pids.includes(me.pid)}
+                    onClick={() => { navigator.vibrate?.(20); send({ t: 'encore', pid: me.pid }); }}>
+                    <span key={String(pub.encore.pids.includes(me.pid))} className="encore-ico">🎶</span> Encore !
+                    <small>{pub.encore.count}/{pub.encore.need}</small>
+                  </button>
+                )
+            )}
           </div>
         )}
         {pub.phase === 'scores' && mine && (

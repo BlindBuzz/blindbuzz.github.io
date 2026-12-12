@@ -1,13 +1,14 @@
 import { acceptedAnswers, bankUrl, checkAnswer, normalize } from '../bank';
 import { reportTrack } from '../cloud';
 import { pickGage } from '../gages';
-import { markPlayed, pickTracks } from '../generate';
-import type { Card, Msg, Phase, PubGage, PubState, PubWrong, RemoteCmd, SpecialKind, Verdict } from '../net/protocol';
+import { markPlayed, matches, pickTracks, shuffle } from '../generate';
+import type { Card, Msg, PubEncore, Phase, PubGage, PubState, PubWrong, RemoteCmd, SpecialKind, Verdict } from '../net/protocol';
 import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { addGame } from '../soiree';
-import { DEFAULT_SETTINGS, type BlindTest, type Category, type GameSettings, type Track } from '../types';
-import { artistParts, balanceTeams, bonusPoints, leastFilledTeam, pickSpecial, scaled, specialMult, teamTotals, TEAMS, FLASH_MS } from './rules';
+import { setTempShared } from '../storage';
+import { DEFAULT_SETTINGS, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
+import { artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, TEAMS, FLASH_MS, type GameMix } from './rules';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -30,6 +31,8 @@ const RECLAIM_MS = 8000;
 const GUESS_COOLDOWN = 700;
 const REACT_COOLDOWN = 800;
 const SPECIAL_INTRO_MS = 1600;
+/** « Encore ! » : la fiche ne dure jamais plus que ça, même si l'extrait est très long */
+const ENCORE_MAX_MS = 90000;
 
 const newKey = () => {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -71,6 +74,10 @@ interface GameS {
   segStart?: number;
   /** joueurs qui ont déjà touché le bonus artiste sur cette musique */
   bonused?: string[];
+  /** joueurs qui ont voté « Encore ! » sur cette musique */
+  encore?: string[];
+  /** la fiche reste jusqu'à la fin de l'extrait (majorité atteinte) */
+  encoreOn?: boolean;
   trophies?: Trophy[];
   gage?: PubGage;
   /** la partie a déjà été ajoutée au classement de la soirée */
@@ -101,6 +108,8 @@ export class HostGame {
   private remotes = new Set<string>();
   /** réglages complétés par les valeurs par défaut (anciens blind tests, anciennes sauvegardes) */
   private cfg: GameSettings;
+  /** ce que contient la partie (catégories, répliques) : calculé une fois par liste, sert à l'étiquette des musiques */
+  private mix: GameMix = { multiCat: false, hasReplique: false };
   /** effets sonores demandés à l'écran (buzz, bonne réponse…) ; `pid` = qui a buzzé */
   onSfx: (kind: 'buzz' | 'good' | 'bad' | 'found' | 'tick' | 'join', pid?: string) => void = () => {};
   /** réaction emoji d'un joueur (flotte à l'écran) */
@@ -128,6 +137,7 @@ export class HostGame {
         this.s.pausedLeft = Math.max(0, this.s.deadline - Date.now());
       }
     }
+    this.mix = this.computeMix();
     this.t = openTransport(this.s.pin, this.s.local);
     this.t.onMessage((m) => this.onMsg(m));
     this.t.onStatus((st) => { this.net = st; this.changed(); });
@@ -188,12 +198,38 @@ export class HostGame {
       total: this.test.infinite ? 0 : s.trackIds.length,
       now: Date.now(), deadline: s.deadline, dur: s.dur, pausedLeft: s.pausedLeft,
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
+      encore: this.encorePub(),
+      hint: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
       blocked: s.blocked, buzzer: s.buzzer, found: s.found.map((f) => ({ pid: f.pid, pts: f.pts })), wrongs: s.wrongs,
       card: s.phase === 'reveal' ? this.card(this.track()) : undefined,
       rules: { pointsRight: st.pointsRight, pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
       trophies: s.phase === 'end' ? s.trophies : undefined,
       gage: s.phase === 'end' ? s.gage : undefined,
     };
+  }
+
+  /** vote « Encore ! » : seulement pendant la fiche */
+  private encorePub(): PubEncore | undefined {
+    const s = this.s;
+    if (s.phase !== 'reveal') return undefined;
+    const now = Date.now();
+    const online = s.players.filter((p) => now - p.lastSeen < ONLINE_MS).map((p) => p.pid);
+    const votes = (s.encore ?? []).filter((pid) => s.players.some((p) => p.pid === pid));
+    return { pids: votes, ...encoreState(votes, online), on: !!s.encoreOn };
+  }
+
+  /**
+   * Le grand écran donne le temps restant de l'extrait (ms) : si une majorité a voté « Encore ! », la fiche reste jusqu'à la fin du fichier.
+   * Ne raccourcit jamais la fiche ; plafonné à ENCORE_MAX_MS.
+   */
+  extendReveal(ms: number) {
+    const s = this.s;
+    if (s.phase !== 'reveal' || s.encoreOn || !Number.isFinite(ms) || !this.encorePub()?.reached) return;
+    const add = Math.min(ENCORE_MAX_MS, Math.max(0, ms) + 400);
+    if (s.pausedLeft !== undefined) s.pausedLeft = Math.max(s.pausedLeft, add);
+    else s.deadline = Math.max(s.deadline, Date.now() + add);
+    s.encoreOn = true;
+    this.changed();
   }
 
   private view(): HostView {
@@ -258,6 +294,8 @@ export class HostGame {
     s.found = [];
     s.wrongs = [];
     s.bonused = [];
+    s.encore = [];
+    s.encoreOn = false;
     s.roundId++;
     this.lastGuess.clear();
     s.special = pickSpecial({
@@ -435,7 +473,20 @@ export class HostGame {
     this.changed();
   }
 
-  backToLobby() {
+  /** Tire `count` extraits selon les critères, en évitant ceux de la partie qui vient d'être jouée (si la banque le permet) */
+  pickFresh(filters: Filters, count: number): string[] {
+    const played = new Set(this.s.history.map((h) => h.trackId));
+    return drawIds((ex) => pickTracks(this.bank, filters, count, ex).tracks.map((t) => t.id), count, played);
+  }
+
+  private computeMix(): GameMix {
+    const f = this.test.infinite;
+    if (f) return gameMix(this.bank.filter((t) => matches(t, f)), f);
+    return gameMix(this.s.trackIds.map((id) => this.byId.get(id)).filter((t): t is Track => !!t));
+  }
+
+  /** Salle d'attente : mêmes joueurs, scores à zéro, même PIN */
+  private resetToLobby() {
     this.s.idx = 0;
     this.s.players.forEach((p) => { p.score = 0; });
     this.s.history = [];
@@ -447,7 +498,30 @@ export class HostGame {
     this.s.wrongs = [];
     this.s.blocked = [];
     this.s.buzzer = undefined;
+    this.mix = this.computeMix();
     this.setPhase('lobby', 0);
+  }
+
+  /** Rejouer : mêmes joueurs, nouvelle liste (nouveau tirage, ou même liste mélangée pour un blind test fait à la main) */
+  backToLobby() {
+    this.s.trackIds = replayIds({
+      trackIds: this.s.trackIds, infinite: !!this.test.infinite, gen: this.test.gen,
+      played: this.s.history.map((h) => h.trackId),
+      pick: (f, n, ex) => pickTracks(this.bank, f, n, ex).tracks.map((t) => t.id),
+      shuffle,
+    });
+    this.resetToLobby();
+  }
+
+  /**
+   * Changer de thème en gardant les joueurs : le contenu du blind test est remplacé, mais pas son `id`
+   * (la sauvegarde de partie et l'adresse #/run/<id> en dépendent) ni ses réglages (mode, équipes…).
+   */
+  switchTest(next: BlindTest) {
+    this.test = { ...next, id: this.test.id, settings: this.test.settings, createdAt: this.test.createdAt, updatedAt: Date.now() };
+    this.s.trackIds = this.test.infinite ? [] : this.test.trackIds.filter((id) => this.byId.has(id));
+    try { setTempShared(this.test); } catch { /* stockage plein */ }
+    this.resetToLobby();
   }
 
   adjust(pid: string, delta: number) {
@@ -661,6 +735,9 @@ export class HostGame {
         if (p && s.phase === 'lobby' && this.settings.teams && Number.isInteger(m.team) && m.team >= 0 && m.team < this.settings.teams) { p.team = m.team; this.changed(); }
         break;
       case 'react': this.onReactMsg(m.pid, m.e); break;
+      case 'encore':
+        if (p && s.phase === 'reveal' && !s.encoreOn) { s.encore = toggleVote(s.encore ?? [], m.pid); this.changed(); }
+        break;
     }
   }
 }

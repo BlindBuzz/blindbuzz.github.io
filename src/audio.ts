@@ -108,6 +108,17 @@ export class TrackPlayer {
   }
 
   get playing() { return !!this.el && !this.el.paused; }
+
+  /** Rejouer l'extrait en boucle (par défaut) ou le laisser aller jusqu'à sa fin */
+  setLoop(loop: boolean) { if (this.el) this.el.loop = loop; }
+
+  /** Temps restant avant la fin du fichier (ms), ou undefined si on ne le connaît pas */
+  remainingMs(): number | undefined {
+    const el = this.el;
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return undefined;
+    if (el.ended) return 0;
+    return Math.max(0, ((el.duration - el.currentTime) * 1000) / (this.rate || 1));
+  }
 }
 
 // ---------- Bruitages synthétisés (pas de fichier à charger) ----------

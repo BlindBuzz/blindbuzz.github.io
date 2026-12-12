@@ -123,6 +123,13 @@ export interface Filters {
   yearTo?: number;
   /** Mots libres (saga, tag, titre) : un extrait doit en contenir au moins un */
   keywords: string[];
+  /** Demande en phrase : chaque groupe doit être trouvé (ET), un mot du groupe suffit (OU). Remplace `keywords` pour le tri.
+   *  « rap et rock français » -> [["rap","rock"],["francais"]] */
+  groups?: string[][];
+  /** « sans Disney » : un extrait qui contient un de ces mots (saga, tag, titre, artiste) est écarté */
+  exclude?: string[];
+  /** « tout sauf les jeux vidéo » */
+  excludeCategories?: Category[];
 }
 
 export interface BlindTest {
@@ -133,6 +140,8 @@ export interface BlindTest {
   settings: GameSettings;
   /** Partie infinie : pas de liste fixe, on tire au sort selon ces critères */
   infinite?: Filters;
+  /** Liste tirée au sort au départ (thème, express, générateur) : « Rejouer » en tire une nouvelle avec ces critères */
+  gen?: { filters: Filters; count: number };
   /** Demande d'origine si généré (« films et séries difficile ») */
   prompt?: string;
   createdAt: number;
