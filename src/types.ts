@@ -31,6 +31,8 @@ export interface Track {
   cover?: string;
   /** Le titre du morceau est aussi une bonne réponse (chanson connue : « Hakuna Matata » pour Le Roi Lion) */
   acceptSong?: boolean;
+  /** Nature de l'extrait : « replique » = quelqu'un parle (dialogue de film, série…), absent = musique */
+  kind?: 'replique';
   /** Nombre de thèmes différents de la même œuvre dans la banque (2 = « Thème principal » et « Cantina Band »…) */
   themes?: number;
   /** Secondes après le début du fichier où la vidéo d'origine révélait la réponse */
