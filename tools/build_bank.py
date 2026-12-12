@@ -193,6 +193,11 @@ def main():
     old = load_json(BANK / 'bank.json', {'tracks': []})
     old_real = [t for t in old.get('tracks', []) if not t.get('demo')]
     corrections = load_json(WORK / 'corrections.json', {})
+    # sous-genres (tools/TAGS-CONSIGNES.md) : .tmp/work/tags-*.json = {id: [tags]}
+    tags = {}
+    for f in sorted(WORK.glob('tags-*.json')):
+        for k, v in load_json(f, {}).items():
+            tags[k] = list(dict.fromkeys([*(tags.get(k) or []), *v]))
     report = []
 
     # ---- regroupement par œuvre ----
@@ -280,6 +285,7 @@ def main():
                 'reveal': round(float(best['revelation']) - float(best['debut'])
                                 - sum(max(0, min(y, float(best['revelation']) - float(best['debut'])) - x) for x, y in silences(best)), 1),
                 'themes': len(themes) if multi else None,
+                'tags': tags.get(tid) or None,
                 'source': {'video': best['_video'].name, 'at': float(best['debut'])},
             }
             # chanson : on accepte aussi l'interprète comme réponse (« Michael Jackson » pour « Billie Jean »)

@@ -22,9 +22,9 @@ const CAT_WORDS: [RegExp, Category][] = [
   [/\b(series?|sitcoms?|tv shows?)\b/, 'serie'],
   [/\b(dessins? animes?|cartoons?)\b/, 'dessin-anime'],
   [/\b(animes?|mangas?|japanimation)\b/, 'anime'],
-  [/\b(jeux? videos?|jv|gaming|video ?games?|retro ?gaming)\b/, 'jeu-video'],
+  [/\b(jeux? videos?|jeux(?! tv| televises?)|jv|gaming|video ?games?|retro ?gaming)\b/, 'jeu-video'],
   [/\b(chansons?|tubes?|hits?|musiques? actuelles?)\b/, 'chanson'],
-  [/\b(generiques? tv|emissions?|television)\b/, 'tv'],
+  [/\b(generiques? tv|emissions?|television|jeux tv|jeux televises?)\b/, 'tv'],
 ];
 
 const STOP = new Set(('blind test tests un une des de du le la les et ou avec sans pour sur que qui je veux voudrais fais fait genere generer cree creer moi nous '
@@ -55,6 +55,32 @@ function hayOf(bank: Track[]): string[] {
 }
 const isKeyword = (w: string, hay: string[]) => w.length >= 2 && !STOP.has(w) && !/^\d+$/.test(w) && (w.length >= 3 || /^(dc|ps\d|gta|rpg|fps|jv)$/.test(w)) && hay.some((h) => h.includes(` ${w}`));
 
+/** Le mot tel qu'il existe dans la banque : « comédies » -> « comedie », « françaises » -> « francais », « nintendo 64 » reste entier */
+function kwForm(w: string, hay: string[]): string | undefined {
+  if (w.includes(' ')) return hay.some((h) => h.includes(` ${w} `)) ? w : undefined;
+  if (STOP.has(w)) return undefined;
+  const forms = w.length < 4 ? [w] : [...new Set([w, w.replace(/s$/, ''), w.replace(/es$/, ''), w.replace(/e$/, ''), w.replace(/es$/, '').replace(/e$/, ''), w.replace(/x$/, ''), w.replace(/aux$/, 'al')])];
+  // la forme qui trouve le plus d'extraits (« francaises » -> « francais », pas un titre qui contient « française »)
+  let best: string | undefined;
+  let n = 0;
+  for (const f of forms) {
+    if (f.length < 2 || STOP.has(f) || !isKeyword(f, hay)) continue;
+    const c = hay.filter((h) => h.includes(` ${f}`)).length;
+    if (c > n) { best = f; n = c; }
+  }
+  return best;
+}
+
+/** « nintendo 64 », « final fantasy 7 » : un mot suivi d'un nombre qui forme un sous-genre de la banque ne fait qu'un */
+function joinNumbered(words: string[], hay: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const pair = `${words[i]} ${words[i + 1] ?? ''}`;
+    if (/^\d+$/.test(words[i + 1] ?? '') && !STOP.has(words[i]) && hay.some((h) => h.includes(` ${pair} `))) { out.push(pair); i++; } else out.push(words[i]);
+  }
+  return out;
+}
+
 /**
  * Lit les exclusions (« sans Disney », « tout sauf les jeux vidéo », « pas de rap ni de rock ») et les retire de la phrase.
  * « sans fin » n'est pas une exclusion (partie infinie).
@@ -72,11 +98,13 @@ function readExclusions(words: string[], hay: string[]) {
     while (j < words.length) {
       const w = words[j];
       const pair = `${w} ${words[j + 1] ?? ''}`;
+      if (FILL.has(w)) { j++; continue; }
       const c2 = catOf(pair);
-      if (c2 && !catOf(w)) { if (!excludeCategories.includes(c2)) excludeCategories.push(c2); j += 2; found = true; continue; }
+      if (c2 && (catOf(w) !== c2 || !catOf(words[j + 1] ?? ''))) { if (!excludeCategories.includes(c2)) excludeCategories.push(c2); j += 2; found = true; continue; }
       const c = catOf(w);
       if (c) { if (!excludeCategories.includes(c)) excludeCategories.push(c); j++; found = true; continue; }
-      if (isKeyword(w, hay)) { if (!exclude.includes(w)) exclude.push(w); j++; found = true; continue; }
+      const k = kwForm(w, hay);
+      if (k) { if (!exclude.includes(k)) exclude.push(k); j++; found = true; continue; }
       if (FILL.has(w)) { j++; continue; }
       break;
     }
@@ -93,9 +121,11 @@ function readExclusions(words: string[], hay: string[]) {
 function keywordGroups(words: string[], hay: string[]): string[][] {
   const groups: string[][] = [];
   let linked = false;
-  for (const w of words) {
+  for (let w of words) {
     if (LINK.has(w)) { linked = true; continue; }
-    if (!isKeyword(w, hay)) continue;
+    const k = kwForm(w, hay);
+    if (!k) continue;
+    w = k;
     const last = groups[groups.length - 1];
     if (last && linked) { if (!last.includes(w)) last.push(w); }
     else if (!groups.some((g) => g.includes(w))) groups.push([w]);
@@ -107,8 +137,10 @@ function keywordGroups(words: string[], hay: string[]): string[][] {
 export function parseRequest(raw: string, bank: Track[]): Request {
   const hay = hayOf(bank);
   const norm = normalize(raw.replace(/,/g, ' et ')).replace(/\bjeu video\b/g, 'jeux videos');
-  const { rest, exclude, excludeCategories } = readExclusions(norm.split(' '), hay);
-  const text = ` ${rest.join(' ')} `;
+  const { rest, exclude, excludeCategories } = readExclusions(joinNumbered(norm.split(' '), hay), hay);
+  // les sous-genres avec un nombre (« nintendo 64 ») ne comptent ni comme nombre de musiques ni comme décennie
+  const text = ` ${rest.filter((w) => !w.includes(' ')).join(' ')} `;
+  const numbered = rest.filter((w) => w.includes(' '));
   const categories: Category[] = [];
   for (const [re, c] of CAT_WORDS) {
     // « dessins animés » ne doit pas compter comme « animés » (japonais)
@@ -144,7 +176,7 @@ export function parseRequest(raw: string, bank: Track[]): Request {
 
   // les mots de catégorie ne sont pas des mots-clés (on garde les mots de liaison pour former les groupes)
   const kwText = CAT_WORDS.reduce((t, [re]) => t.replace(new RegExp(re.source, 'g'), ' '), text).replace(/\s+/g, ' ').trim();
-  const groups = keywordGroups(kwText.split(' '), hay);
+  const groups = keywordGroups([...kwText.split(' '), ...numbered], hay);
   const keywords = groups.flat();
   const filters: Filters = { categories, difficulties, yearFrom, yearTo, keywords };
   if (groups.length > 1) filters.groups = groups;
