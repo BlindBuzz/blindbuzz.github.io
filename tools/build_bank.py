@@ -45,6 +45,9 @@ def norm(s: str | None) -> str:
     return s
 
 
+REPLIQUE = 'replique'  # morceau « Réplique » = quelqu'un parle (vidéos qui l'écrivent à l'écran) -> kind: "replique"
+
+
 def theme_key(e) -> str:
     m = norm(re.sub(r'\(.*?\)', '', e.get('morceau') or ''))
     m = SAME_SONG.get(m, m)
@@ -230,6 +233,8 @@ def main():
         elif unnamed and wk in UNNAMED_IS_OTHER:
             themes[''] = unnamed
             report.append(f"{g[0]['titre']} : {len(unnamed)} extrait(s) sans nom gardés comme autre thème (liste UNNAMED_IS_OTHER)")
+        elif unnamed and list(themes) == [REPLIQUE]:
+            themes[''] = unnamed  # une réplique n'est jamais la même chose que la musique de l'œuvre
         elif unnamed and len(themes) == 1:
             next(iter(themes.values())).extend(unnamed)
         elif unnamed:
@@ -265,7 +270,8 @@ def main():
                 'category': best['categorie'],
                 'difficulty': round(sum(diffs) / len(diffs)) if diffs else 2,
                 'year': next((e.get('annee') for e in group if e.get('annee')), None),
-                'song': best.get('morceau') or next((e.get('morceau') for e in group if e.get('morceau')), None) or ('Thème principal' if multi else None),
+                'song': best.get('morceau') or next((e.get('morceau') for e in group if e.get('morceau') and theme_key(e) != REPLIQUE), None) or ('Thème principal' if multi else None),
+                'kind': 'replique' if tk == REPLIQUE else None,
                 'artist': best.get('artiste') or next((e.get('artiste') for e in group if e.get('artiste')), None),
                 'franchise': best.get('saga') or next((e.get('saga') for e in group if e.get('saga')), None),
                 'audio': f'audio/{tid}.mp3',
@@ -278,7 +284,7 @@ def main():
             # chanson : on accepte aussi l'interprète comme réponse (« Michael Jackson » pour « Billie Jean »)
             if t['category'] == 'chanson' and t.get('artist') and norm(t['artist']) not in [norm(a) for a in (t['aliases'] or [])]:
                 t['aliases'] = [*(t['aliases'] or []), t['artist']]
-            if accept_song(t['song']) and norm(t['song']) != norm(t['title']):
+            if accept_song(t['song']) and norm(t['song']) != norm(t['title']) and not t['kind']:
                 t['acceptSong'] = True
             if best.get('confiance') != 'sure':
                 t['check'] = best.get('confiance')
