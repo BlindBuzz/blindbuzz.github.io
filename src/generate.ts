@@ -55,12 +55,6 @@ function hayOf(bank: Track[]): string[] {
 }
 const isKeyword = (w: string, hay: string[]) => w.length >= 2 && !STOP.has(w) && !/^\d+$/.test(w) && (w.length >= 3 || /^(dc|ps\d|gta|rpg|fps|jv)$/.test(w)) && hay.some((h) => h.includes(` ${w}`));
 
-/** Les mots de la demande qui correspondent à une saga / un tag / un titre de la banque */
-function keywordsIn(text: string, bank: Track[]): string[] {
-  const hay = hayOf(bank);
-  return [...new Set(text.split(' ').filter((w) => isKeyword(w, hay)))];
-}
-
 /**
  * Lit les exclusions (« sans Disney », « tout sauf les jeux vidéo », « pas de rap ni de rock ») et les retire de la phrase.
  * « sans fin » n'est pas une exclusion (partie infinie).

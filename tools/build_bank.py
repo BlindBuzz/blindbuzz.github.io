@@ -12,6 +12,7 @@ Usage : py -3 tools/build_bank.py [--dry]     (--dry : rapport seulement, rien n
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unicodedata
@@ -318,7 +319,11 @@ def main():
                 reg[t['id']] = src
             if not a.exists():
                 cut_audio(best, a)
-            if not c.exists():
+            web = WORK / 'covers-web' / f"{t['id']}.jpg"  # affiche officielle trouvée par tools/fetch_covers.py
+            if web.exists():
+                if not c.exists() or c.read_bytes() != web.read_bytes():
+                    shutil.copyfile(web, c)
+            elif not c.exists():
                 make_cover(best, c)
             done += 1
             if done % 50 == 0:

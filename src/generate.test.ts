@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRequest, pickTracks } from './generate';
+import { matches, parseRequest, pickTracks } from './generate';
 import type { Track } from './types';
 
 const T = (id: string, extra: Partial<Track>): Track => ({ id, title: id, category: 'film', difficulty: 2, audio: '', ...extra });
@@ -34,7 +34,49 @@ describe('parseRequest', () => {
     expect(r.filters.keywords).toEqual(['zelda']);
   });
   it('partie infinie', () => {
-    expect(parseRequest('dessins animés sans fin', bank).infinite).toBe(true);
+    const r = parseRequest('dessins animés sans fin', bank);
+    expect(r.infinite).toBe(true);
+    expect(r.filters.exclude).toBeUndefined();
+  });
+});
+
+describe('exclusions et sous-genres', () => {
+  const big: Track[] = [
+    T('roi-lion', { category: 'dessin-anime', franchise: 'Disney', tags: ['disney', 'film d\'animation', 'américain'] }),
+    T('shrek', { category: 'dessin-anime', tags: ['dreamworks', 'film d\'animation', 'américain'] }),
+    T('toy-story', { category: 'dessin-anime', tags: ['pixar', 'disney', 'film d\'animation'] }),
+    T('asterix', { category: 'dessin-anime', tags: ['français', 'film d\'animation'] }),
+    T('booba', { category: 'chanson', artist: 'Booba', tags: ['rap', 'rap français', 'en français', 'français'] }),
+    T('eminem', { category: 'chanson', artist: 'Eminem', tags: ['rap', 'en anglais', 'américain'] }),
+    T('queen', { category: 'chanson', artist: 'Queen', tags: ['rock', 'britannique', 'en anglais'] }),
+    T('mario', { category: 'jeu-video', tags: ['nintendo', 'plateforme'] }),
+  ];
+  const ids = (q: string) => big.filter((t) => matches(t, parseRequest(q, big).filters)).map((t) => t.id);
+
+  it('« Dessins animés mais sans Disney »', () => {
+    const r = parseRequest('Dessins animés mais sans Disney', big);
+    expect(r.filters.categories).toEqual(['dessin-anime']);
+    expect(r.filters.exclude).toEqual(['disney']);
+    expect(ids('Dessins animés mais sans Disney')).toEqual(['shrek', 'asterix']);
+  });
+  it('« tout sauf les jeux vidéo »', () => {
+    expect(ids('tout sauf les jeux vidéo')).not.toContain('mario');
+    expect(ids('tout sauf les jeux vidéo')).toHaveLength(7);
+  });
+  it('« Pixar et DreamWorks » = l\'un ou l\'autre', () => {
+    expect(ids('dessins animés Pixar et DreamWorks')).toEqual(['shrek', 'toy-story']);
+  });
+  it('« rap français » = les deux à la fois', () => {
+    expect(ids('rap français')).toEqual(['booba']);
+  });
+  it('« chansons sans rap ni rock »', () => {
+    expect(ids('chansons sans rap ni rock')).toEqual([]);
+    expect(ids('chansons pas de rap')).toEqual(['queen']);
+  });
+  it('« sans Disney » garde les années', () => {
+    const r = parseRequest('dessins animés sans Disney et années 90', big);
+    expect(r.filters.exclude).toEqual(['disney']);
+    expect(r.filters.yearFrom).toBe(1990);
   });
 });
 
