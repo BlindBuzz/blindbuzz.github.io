@@ -144,7 +144,9 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .tw { display: inline-block; animation: tw-in var(--dur-3) var(--ease-spring) backwards; }
 .work-card.big .work-info > .row { animation: slide-up var(--dur-3) var(--ease-out) .65s backwards; }
 .work-card.big .work-year, .work-card.big .work-song { animation: slide-up var(--dur-3) var(--ease-out) 1.5s backwards; }
-.work-cover img { width: 100%; height: 100%; object-fit: cover; }
+.work-cover { position: relative; }
+.work-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.work-cover img.cover-blur { object-fit: cover; filter: blur(14px) brightness(.55) saturate(1.2); transform: scale(1.2); }
 .work-cover-ph { width: 100%; height: 100%; display: grid; place-items: center; font-size: 3em; background: linear-gradient(160deg, var(--cat), transparent); }
 .work-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cat-badge { background: var(--cat); color: #12081f; font-weight: 800; padding: 3px 10px; border-radius: 999px; font-size: .85em; }

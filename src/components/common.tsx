@@ -103,7 +103,9 @@ export function CardView({ card, big }: { card: Card; big?: boolean }) {
   const cat = CATEGORIES[card.category] ?? CATEGORIES.autre;
   const [imgOk, setImgOk] = useState(true);
   const face = card.cover && imgOk
-    ? <img src={card.cover} alt="" onError={() => setImgOk(false)} />
+    ? <>{/* pochettes carrées et logos de jeux : image entière, fond flouté derrière */}
+        <img className="cover-blur" src={card.cover} alt="" aria-hidden="true" />
+        <img className="cover-img" src={card.cover} alt="" onError={() => setImgOk(false)} /></>
     : <div className="work-cover-ph">{cat.emoji}</div>;
   return (
     <div className={`work-card ${big ? 'big' : ''}`} style={{ ['--cat' as string]: cat.color }}>

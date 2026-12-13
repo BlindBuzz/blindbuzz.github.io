@@ -25,6 +25,22 @@ Propriétaire non-développeur → explications simples en français.
 - Volume égalisé : `tools/loudness.py` (lancé par build_bank) → `gain` dans bank.json + extraits trop faibles remontés dans le fichier.
 - `node tests/e2e.mjs [--only=buzzer|ecrit|equipes]` (manches spéciales désactivées dans le test).
 
+## Ajouts du 12-13/12/2026
+- **Rejouer** retire de nouvelles musiques si le blind test vient du générateur/express/thème (`BlindTest.gen`) ; **changer de thème**
+  en gardant les joueurs (`components/ThemeModal.tsx`, `switchTest` dans engine.ts).
+- **Étiquette « ce qu'on cherche »** (`components/Hint.tsx`) quand le blind test mélange les catégories ; « 🗣️ Réplique » / « 🎵 Musique »
+  pour les films. Répliques = `kind: 'replique'` (35, repérées par les bandeaux « EXTRAIT/RÉPLIQUE DE FILM » des vidéos TOUT GENRE #3 et 100 ;
+  morceau « Réplique » dans extraits.json ; jamais fusionnées avec la musique de l'œuvre, pas d'`acceptSong`).
+- **Vote « Encore ! »** sur les téléphones : majorité → la musique joue jusqu'à la fin de l'extrait (max 90 s, `ENCORE_MAX_MS`). Pas encore testé avec du vrai son.
+- **Sous-genres** (`tags` de chaque musique) : `.tmp/work/tags-*.json` (règles : `tools/TAGS-CONSIGNES.md`), fusionnés par build_bank.
+  Écrits de mémoire par des sous-agents : quelques erreurs possibles, corriger dans ces fichiers. Pixar est aussi étiqueté « disney ».
+- **Générateur** : exclusions (« sans / sauf / pas de / à part / hors », « ni »), groupes ET (mots côte à côte) / OU (« et », « ou », virgule),
+  pluriels/féminins, « nintendo 64 ». Tests dans `generate.test.ts`.
+- **Affiches officielles** : `py -3 tools/fetch_covers.py` (Cinemeta, TVmaze, Jikan, iTunes, Wikipédia ; cache `.tmp/work/covers-web.json`,
+  sûres → `.tmp/work/covers-web/`, douteuses → `covers-web-douteux/`, planches `covers-sheets/`). Douteuses relues à l'œil et promues :
+  `.tmp/work/covers-promus.txt`. build_bank prend l'affiche web si elle existe, sinon l'image de la vidéo (retirer une affiche web =
+  supprimer aussi `public/bank/covers/<id>.jpg`). Jeux = surtout des logos Wikipédia ; affichage `contain` + fond flouté.
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).
