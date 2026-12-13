@@ -114,8 +114,8 @@ export function artistParts(artist: string): string[] {
 export function drawIds(pick: (exclude: Set<string>) => string[], count: number, exclude: Set<string>): string[] {
   const fresh = pick(exclude);
   if (fresh.length >= count) return fresh;
-  const seen = new Set(fresh);
-  const rest = pick(new Set()).filter((id) => !seen.has(id));
+  // on exclut ce qui est déjà tiré (et donc ses œuvres) : pas deux fois la même œuvre dans la partie
+  const rest = pick(new Set(fresh));
   return [...fresh, ...rest.slice(0, count - fresh.length)];
 }
 

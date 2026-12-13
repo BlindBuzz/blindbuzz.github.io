@@ -272,6 +272,20 @@ function spread(list: Track[]): Track[] {
   return out;
 }
 
+/** L'œuvre d'un extrait : le film / jeu / émission (titre), ou la chanson (titre + artiste principal) */
+export function workKey(t: Track): string {
+  const title = normalize(t.title);
+  return t.category === 'chanson' ? `${title}|${normalize((t.artist ?? '').split(/,| feat\.?| ft\.?| et | & | x /i)[0])}` : title;
+}
+
+/** Demande précise sur une saga : au moins 70 % des extraits possibles sont de la même saga (Pokémon, Star Wars…) */
+export function oneSaga(list: Track[]): boolean {
+  if (!list.length) return false;
+  const n = new Map<string, number>();
+  for (const t of list) if (t.franchise) { const k = normalize(t.franchise); n.set(k, (n.get(k) ?? 0) + 1); }
+  return Math.max(0, ...n.values()) >= 0.7 * list.length;
+}
+
 export interface Pick { tracks: Track[]; warning?: string }
 
 /**
@@ -281,8 +295,29 @@ export interface Pick { tracks: Track[]; warning?: string }
 export function pickTracks(bank: Track[], f: Filters, count: number, exclude: Set<string> = new Set()): Pick {
   const played = playedMap();
   const byAge = (list: Track[]) => shuffle(list).sort((a, b) => (played[a.id] ?? 0) - (played[b.id] ?? 0));
+  // Règle de Gabin : jamais deux fois la même œuvre (film, jeu, émission, chanson) dans une partie, même avec deux
+  // musiques différentes. Les œuvres des extraits exclus (déjà dans la partie) comptent aussi.
+  // Seule exception : demande précise sur une saga (« Pokémon », « Star Wars ») qui n'a pas assez d'œuvres différentes.
+  const byId = new Map(bank.map((t) => [t.id, t]));
+  const usedWorks = new Set([...exclude].map((id) => byId.get(id)).filter((t): t is Track => !!t).map(workKey));
   const pool = bank.filter((t) => !exclude.has(t.id));
-  let chosen = byAge(pool.filter((t) => matches(t, f))).slice(0, count);
+  const matching = pool.filter((t) => matches(t, f));
+  const allowRepeat = oneSaga(matching);
+  const uniq = (list: Track[], n: number, taken: Track[]): Track[] => {
+    const works = new Set([...usedWorks, ...taken.map(workKey)]);
+    const out: Track[] = [];
+    for (const t of list) {
+      if (out.length >= n) break;
+      if (works.has(workKey(t))) continue;
+      works.add(workKey(t)); out.push(t);
+    }
+    if (out.length < n && allowRepeat) {
+      const ids = new Set([...out, ...taken].map((t) => t.id));
+      out.push(...list.filter((t) => !ids.has(t.id)).slice(0, n - out.length));
+    }
+    return out;
+  };
+  let chosen = uniq(byAge(matching), count, []);
   let warning: string | undefined;
   if (chosen.length < count && f.difficulties.length) {
     const ids = new Set(chosen.map((t) => t.id));
@@ -290,12 +325,12 @@ export function pickTracks(bank: Track[], f: Filters, count: number, exclude: Se
     const extra = byAge(pool.filter((t) => !ids.has(t.id) && matches(t, f, { ignoreDifficulty: true })))
       .sort((a, b) => Math.abs(a.difficulty - target) - Math.abs(b.difficulty - target));
     const before = chosen.length;
-    chosen = [...chosen, ...extra.slice(0, count - chosen.length)];
+    chosen = [...chosen, ...uniq(extra, count - chosen.length, chosen)];
     if (chosen.length > before) warning = `Pas assez d'extraits à ce niveau : ${chosen.length - before} d'un autre niveau ajoutés.`;
   }
   if (chosen.length < count) {
     warning = chosen.length
-      ? `La banque n'a que ${chosen.length} extrait${chosen.length > 1 ? 's' : ''} pour ces critères.`
+      ? `La banque n'a que ${chosen.length} extrait${chosen.length > 1 ? 's' : ''} (œuvres toutes différentes) pour ces critères.`
       : 'Aucun extrait ne correspond à ces critères dans la banque.';
   }
   return { tracks: spread(shuffle(chosen)), warning };

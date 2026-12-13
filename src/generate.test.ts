@@ -93,3 +93,32 @@ describe('pickTracks', () => {
     }
   });
 });
+
+describe('jamais deux fois la même œuvre', () => {
+  it('thème général : une seule musique par film, même avec plusieurs morceaux', () => {
+    const bank = [
+      T('a1', { title: 'Titanic', song: 'My Heart Will Go On' }), T('a2', { title: 'Titanic', song: 'Thème' }),
+      T('b1', { title: 'Rocky' }), T('b2', { title: 'Rocky', song: 'Gonna Fly Now' }), T('c', { title: 'Alien' }),
+    ];
+    for (let i = 0; i < 20; i++) {
+      const got = pickTracks(bank, { categories: [], difficulties: [], keywords: [] } as never, 5).tracks.map((t) => t.title);
+      expect(new Set(got).size).toBe(got.length);
+      expect(got.length).toBe(3);
+    }
+  });
+  it('saga précise (Pokémon) : les répétitions sont permises s\'il le faut', () => {
+    const bank = [
+      T('p1', { title: 'Pokémon Rouge', franchise: 'Pokémon', category: 'jeu-video' }),
+      T('p2', { title: 'Pokémon Rouge', franchise: 'Pokémon', category: 'jeu-video', song: 'Combat' }),
+      T('p3', { title: 'Pokémon Or', franchise: 'Pokémon', category: 'jeu-video' }),
+    ];
+    const got = pickTracks(bank, { categories: [], difficulties: [], keywords: [] } as never, 3).tracks;
+    expect(got.length).toBe(3);
+    expect(new Set(got.map((t) => t.title)).size).toBe(2);
+  });
+  it('les œuvres déjà dans la partie (exclues) ne reviennent pas', () => {
+    const bank = [T('a1', { title: 'Titanic' }), T('a2', { title: 'Titanic', song: 'x' }), T('c', { title: 'Alien' })];
+    const got = pickTracks(bank, { categories: [], difficulties: [], keywords: [] } as never, 5, new Set(['a1'])).tracks.map((t) => t.id);
+    expect(got).toEqual(['c']);
+  });
+});
