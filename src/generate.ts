@@ -76,7 +76,9 @@ function joinNumbered(words: string[], hay: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const pair = `${words[i]} ${words[i + 1] ?? ''}`;
-    if (/^\d+$/.test(words[i + 1] ?? '') && !STOP.has(words[i]) && hay.some((h) => h.includes(` ${pair} `))) { out.push(pair); i++; } else out.push(words[i]);
+    // « k-pop », « j-rock » : une lettre seule + le mot suivant forment aussi un seul sous-genre
+    const joinable = /^\d+$/.test(words[i + 1] ?? '') ? !STOP.has(words[i]) : /^[a-z]$/.test(words[i]) && !!words[i + 1];
+    if (joinable && hay.some((h) => h.includes(` ${pair} `))) { out.push(pair); i++; } else out.push(words[i]);
   }
   return out;
 }

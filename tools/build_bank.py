@@ -80,7 +80,11 @@ def clean(e):
 
 # Titres courts qui ne doivent PAS absorber les titres plus longs (œuvres différentes, musiques différentes)
 NOT_SAME = {'mission', 'labyrinthe', 'rocky', 'blood', 'batman', 'dune', 'avengers', 'black panther', 'aventures de tintin',
-            'last of us', 'animal crossing', 'legend of zelda', 'dragon ball', 'experts', 'bronzes', 'lilo et stitch', 'god of war'}
+            'last of us', 'animal crossing', 'legend of zelda', 'dragon ball', 'experts', 'bronzes', 'lilo et stitch', 'god of war',
+            # vague 3 (13/12/2026) : suites de super-héros, sagas d'horreur, jeux Pokémon (chaque film / jeu est une œuvre à part)
+            'thor', 'spider man', 'spiderman', 'iron man', 'wonder woman', 'captain america', 'x men', 'superman', 'hulk',
+            'guardians of the galaxy', 'les gardiens de la galaxie', 'pokemon', 'halloween', 'scream', 'saw', 'conjuring',
+            'annabelle', 'insidious', 'destination finale', 'paranormal activity', 'evil dead', 'massacre a la tronconneuse'}
 
 
 def same_work(a: str, b: str) -> bool:
@@ -211,7 +215,8 @@ def main():
             lead = norm(re.split(r',|&|/|\b(?:feat|ft|featuring|et|and|x|vs)\b', (e.get('artiste') or '').lower())[0])
             wk = f'{wk} @ {lead}'
         for i, (k, cat, g) in enumerate(groups):
-            if cat == e['categorie'] and same_work(k, wk):
+            # jeux vidéo : jamais de fusion par préfixe (« Super Smash Bros. » ≠ « … Ultimate », « Metroid » ≠ « Metroid Prime »)
+            if cat == e['categorie'] and (k == wk if cat == 'jeu-video' else same_work(k, wk)):
                 g.append(e)
                 if len(wk) < len(k):
                     groups[i] = (wk, cat, g)
@@ -219,6 +224,8 @@ def main():
         else:
             groups.append((wk, e['categorie'], [e]))
     # ---- puis par morceau : un morceau inconnu ou générique = doublon du morceau connu ----
+    old_by_src = {(t.get('source') or {}).get('video', '') + f"@{float((t.get('source') or {}).get('at') or 0):g}": t for t in old_real}
+    src_of = lambda e: f"{e['_video'].name}@{float(e['debut']):g}"
     works: dict[str, dict[str, list]] = {}
     for wk, cat, g in groups:
         themes: dict[str, list] = {}
@@ -243,11 +250,14 @@ def main():
             themes[''] = unnamed  # une réplique n'est jamais la même chose que la musique de l'œuvre
         elif unnamed and len(themes) == 1:
             next(iter(themes.values())).extend(unnamed)
+        elif unnamed and any(src_of(u) in old_by_src for u in unnamed):
+            # déjà dans la banque (blind tests enregistrés, historique) : on ne retire jamais une musique existante
+            themes[''] = unnamed
+            report.append(f"{g[0]['titre']} : {len(unnamed)} extrait(s) sans nom gardés (déjà dans la banque)")
         elif unnamed:
             report.append(f"{g[0]['titre']} : {len(unnamed)} extrait(s) sans nom de morceau écartés (l'œuvre a déjà {len(themes)} morceaux nommés)")
         works[f'{wk}|{cat}'] = themes
 
-    old_by_src = {(t.get('source') or {}).get('video', '') + f"@{(t.get('source') or {}).get('at', '')}": t for t in old_real}
     used_ids = set()
     tracks = []
     for wk, themes in works.items():
@@ -256,6 +266,8 @@ def main():
             best = pick_best(group)
             src_key = f"{best['_video'].name}@{float(best['debut']):g}"
             prev = old_by_src.get(src_key)
+            if not prev or prev['id'] in used_ids:  # garder l'identifiant d'un extrait déjà dans la banque, quel qu'il soit
+                prev = next((old_by_src[src_of(e)] for e in group if src_of(e) in old_by_src and old_by_src[src_of(e)]['id'] not in used_ids), None)
             base = slugify(best['titre']) + (f"-{slugify(best.get('morceau') or 'theme')}" if multi else '')
             tid = prev['id'] if prev else base
             i = 2

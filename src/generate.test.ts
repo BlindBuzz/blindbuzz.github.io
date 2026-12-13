@@ -122,3 +122,14 @@ describe('jamais deux fois la même œuvre', () => {
     expect(got).toEqual(['c']);
   });
 });
+
+describe('sous-genres avec une lettre (k-pop)', () => {
+  const kb: Track[] = [
+    T('bts', { category: 'chanson', artist: 'BTS', tags: ['k-pop', 'pop', 'coréen'] }),
+    T('aqua', { category: 'chanson', artist: 'Aqua', tags: ['pop', 'eurodance'] }),
+  ];
+  it('« 20 k-pop » ne prend pas toute la pop', () => {
+    const r = parseRequest('20 k-pop', kb);
+    expect(kb.filter((t) => matches(t, r.filters)).map((t) => t.id)).toEqual(['bts']);
+  });
+});
