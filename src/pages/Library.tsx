@@ -102,6 +102,7 @@ export function LibraryPage() {
 const EXPRESS_COUNTS = [10, 20, 30];
 const KEY_COUNT = 'buzzik.express.count';
 const KEY_MODE = 'buzzik.express.mode';
+const KEY_HIDE = 'buzzik.gen.hide';
 
 function QuickStart({ tracks }: { tracks: Track[] }) {
   const [count, setCount] = useState<number>(() => {
@@ -207,6 +208,9 @@ function Generator({ tracks }: { tracks: Track[] }) {
   const [text, setText] = useState('');
   const [res, setRes] = useState<{ req: Request; tracks: Track[]; warning?: string } | null>(null);
   const playing = usePreviewId();
+  // « Pas de spoil » : on n'affiche pas les musiques tirées (seulement combien, et de quelles catégories). Retenu sur ce PC.
+  const [hide, setHide] = useState(() => localStorage.getItem(KEY_HIDE) === '1');
+  const toggleHide = (v: boolean) => { setHide(v); localStorage.setItem(KEY_HIDE, v ? '1' : '0'); };
 
   const run = (t = text) => {
     if (!t.trim()) return;
@@ -242,6 +246,7 @@ function Generator({ tracks }: { tracks: Track[] }) {
           go(`/run/${t.id}`);
         }}>🎲 Partie sans fin, tout mélangé</button>
       </div>
+      <label className="check muted small"><input type="checkbox" checked={hide} onChange={(e) => toggleHide(e.target.checked)} /> 🙈 Cacher les musiques tirées (pas de spoil)</label>
       {!tracks.length && <p className="warn">La banque est vide pour l'instant : il faut d'abord y ajouter des extraits.</p>}
       {res && (
         <div className="gen-result col">
@@ -252,10 +257,25 @@ function Generator({ tracks }: { tracks: Track[] }) {
           {res.warning && <p className="warn">{res.warning}</p>}
           {res.tracks.length > 0 && (
             <>
+              {hide ? (
+                <div className="gen-hidden">
+                  <div className="gen-hidden-ico">🙈</div>
+                  <b>{res.req.infinite ? 'Musiques tirées au sort pendant la partie' : `${res.tracks.length} musique${res.tracks.length > 1 ? 's' : ''} cachée${res.tracks.length > 1 ? 's' : ''}`}</b>
+                  {!res.req.infinite && (
+                    <div className="chips">
+                      {CATEGORY_LIST.map((c) => {
+                        const n = res.tracks.filter((t) => t.category === c).length;
+                        return n ? <span key={c} className="chip-btn" style={{ cursor: 'default' }}>{CATEGORIES[c].emoji} {CATEGORIES[c].plural} <small>×{n}</small></span> : null;
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
               <div className="gen-list">
                 {res.tracks.slice(0, res.req.infinite ? 5 : 200).map((t, i) => <TrackRow key={t.id} t={t} index={i} playing={playing === t.id} />)}
                 {res.req.infinite && <p className="muted small">… et ainsi de suite, tirées au sort pendant la partie.</p>}
               </div>
+              )}
               <div className="row">
                 <button className="btn btn-primary btn-big" onClick={() => { const t = build(); setTempShared(t); go(`/run/${t.id}`); }}>▶ Jouer maintenant</button>
                 <button className="btn" onClick={() => { const t = build(); saveTest(t); go(`/edit/${t.id}`); }}>💾 Enregistrer et modifier</button>
