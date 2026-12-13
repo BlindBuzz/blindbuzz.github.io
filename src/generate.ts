@@ -51,7 +51,7 @@ const catOf = (words: string): Category | undefined => {
 
 /** Index des mots de la banque (saga, titre, artiste, tags), pour reconnaître un mot de la demande */
 function hayOf(bank: Track[]): string[] {
-  return bank.map((t) => ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' '))} `);
+  return bank.map((t) => ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? []), ...(t.genres ?? [])].filter(Boolean).join(' '))} `);
 }
 const isKeyword = (w: string, hay: string[]) => w.length >= 2 && !STOP.has(w) && !/^\d+$/.test(w) && (w.length >= 3 || /^(dc|ps\d|gta|rpg|fps|jv)$/.test(w)) && hay.some((h) => h.includes(` ${w}`));
 
@@ -205,7 +205,7 @@ export function matches(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean
   if (f.categories.length && !f.categories.includes(t.category)) return false;
   if (f.excludeCategories?.includes(t.category)) return false;
   if (f.exclude?.length || f.groups?.length) {
-    const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' '))} `;
+    const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? []), ...(t.genres ?? [])].filter(Boolean).join(' '))} `;
     if (f.exclude?.some((k) => hay.includes(` ${k}`))) return false;
     if (f.groups?.length) {
       if (!f.groups.every((g) => g.some((k) => hay.includes(` ${k}`)))) return false;
@@ -220,7 +220,7 @@ function matchesRest(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean })
   if (f.yearFrom && (!t.year || t.year < f.yearFrom)) return false;
   if (f.yearTo && (!t.year || t.year > f.yearTo)) return false;
   if (f.keywords.length) {
-    const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? [])].filter(Boolean).join(' '))} `;
+    const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? []), ...(t.genres ?? [])].filter(Boolean).join(' '))} `;
     if (!f.keywords.some((k) => hay.includes(` ${k}`))) return false;
   }
   return true;

@@ -50,6 +50,7 @@ export function BankPage() {
               <div>Identifiant : <code>{open.id}</code> · fichier <code>{open.audio}</code>{open.start ? ` à ${open.start} s` : ''}</div>
               {open.aliases?.length ? <div>Réponses acceptées aussi : {open.aliases.join(', ')}</div> : null}
               {open.franchise && <div>Saga : {open.franchise}</div>}
+              {open.genres?.length ? <div>Genres : {open.genres.join(', ')}</div> : null}
               {open.tags?.length ? <div>Mots-clés : {open.tags.join(', ')}</div> : null}
               {open.source && <div>Source : {open.source.video} à {Math.floor(open.source.at / 60)} min {Math.round(open.source.at % 60)} s</div>}
             </div>

@@ -130,6 +130,10 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .tr-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tr-title small { color: var(--muted); font-weight: 400; }
 .tr-sub { color: var(--muted); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-genres { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.genre-tag { font-size: .7em; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--cat, var(--accent)) 22%, transparent); color: #fff; opacity: .9; }
+.genre-chips { align-items: center; }
+.small-chip { font-size: .8em; padding: 4px 10px; }
 .stars { color: var(--gold); letter-spacing: 1px; }
 .mini-badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: rgba(124,77,255,.3); font-size: .72em; font-weight: 700; vertical-align: middle; }
 .warn-badge { background: rgba(255,212,59,.25); color: var(--gold); }

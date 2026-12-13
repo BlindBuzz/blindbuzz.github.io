@@ -21,6 +21,8 @@ export interface Track {
   /** Saga / licence (« Disney », « Star Wars », « Pokémon ») : sert au générateur et évite deux extraits de la même saga d'affilée */
   franchise?: string;
   tags?: string[];
+  /** Genres lisibles (« Horreur », « RPG »), calculés au chargement à partir de `tags` (src/genres.ts) */
+  genres?: string[];
   /** Fichier audio de l'extrait, relatif à bank/ (ex. « audio/roi-lion.mp3 ») */
   audio: string;
   /** Volume relatif (0..1) pour que toutes les musiques sonnent aussi fort : multiplié au volume général (absent = 1) */
