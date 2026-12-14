@@ -41,6 +41,19 @@ Propriétaire non-développeur → explications simples en français.
   `.tmp/work/covers-promus.txt`. build_bank prend l'affiche web si elle existe, sinon l'image de la vidéo (retirer une affiche web =
   supprimer aussi `public/bank/covers/<id>.jpg`). Jeux = surtout des logos Wikipédia ; affichage `contain` + fond flouté.
 
+## Ajouts du 13/12/2026 (soir)
+- **Règle « jamais deux fois la même œuvre »** dans une partie (`workKey`/`oneSaga` dans `generate.ts`, aussi dans `drawIds` de rules.ts) :
+  même film/jeu/émission/chanson interdit même avec un autre morceau ; saga autorisée (Iron Man 1 et 3 OK). Exception : demande sur une
+  seule saga (≥ 70 % des extraits demandés = une franchise, ex. « Star Wars », « Pokémon ») → répétitions permises s'il en manque.
+- 🙈 « Cacher les musiques tirées » dans le générateur ; **genres** lisibles (`src/genres.ts`, calculés depuis les tags).
+- **Vague 3** (20 vidéos, 732 musiques, total 2334) : western, sport, super-héros, horreur, James Bond, Star Wars, Ghibli, Pokémon,
+  JV rétro, émissions/jeux TV, rock, metal, disco-funk, jazz-soul, K-pop, reggae, années 70 ×2, comédies musicales.
+  Copie de la banque d'avant : `.tmp/work/bank-avant-vague3.json` ; nouvelles musiques : `.tmp/work/v3-*.json`, tags `tags-v3-*.json`.
+- build_bank : jeux vidéo **jamais** fusionnés par préfixe (Smash Bros Melee ≠ Ultimate) ; un extrait déjà dans la banque n'est
+  jamais retiré ni renommé (clé source `video@debut` normalisée). Après un build, vérifier « disparues = 0 » contre la copie d'avant.
+- Avant d'ajouter une vague : chercher les doublons cachés (« Staying Alive » / « Stayin' Alive ») et unifier les titres dans les extraits.json.
+- Générateur : « k-pop », « j-rock » (lettre seule + mot) = un seul sous-genre.
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).
