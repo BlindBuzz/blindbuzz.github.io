@@ -1,5 +1,6 @@
 import { getCode } from './bank';
 import { getConfig } from './config';
+import { addLocalResult, saveStats, validStats } from './difficulty';
 
 // Petites données partagées entre tous les ordinateurs qui ont le code Buzzik (fonction buzzik-bank) :
 // - les musiques déjà jouées (pour ne pas réentendre les mêmes d'une soirée à l'autre, même sur un autre PC) ;
@@ -74,4 +75,36 @@ export async function reportTrack(trackId: string, text: string): Promise<boolea
     } catch { return false; }
   }
   return !!(await call('report', { id: trackId, text: text.slice(0, 300) }));
+}
+
+// ---- résultats des parties : qui trouve quelle musique (la difficulté s'ajuste toute seule, src/difficulty.ts) ----
+let results: { id: string; r: number }[] = [];
+let rTimer = 0;
+/** Appelé à chaque musique révélée d'une vraie partie (pas en mode test) */
+export function pushResult(id: string, rate: number) {
+  if (!ID.test(id) || !(rate >= 0 && rate <= 1)) return;
+  addLocalResult(id, rate);
+  if (!getCode()) return; // banque locale : tout reste dans ce navigateur
+  results.push({ id, r: Math.round(rate * 100) / 100 });
+  if (!rTimer) rTimer = window.setTimeout(flushResults, 20_000);
+}
+async function flushResults() {
+  if (rTimer) clearTimeout(rTimer);
+  rTimer = 0;
+  const batch = results.slice(0, 200);
+  results = results.slice(batch.length);
+  if (batch.length && !(await call('stats-add', { results: batch }))) results = [...batch, ...results].slice(0, 1000);
+  if (results.length && !rTimer) rTimer = window.setTimeout(flushResults, 20_000);
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && results.length) void flushResults(); });
+  window.addEventListener('pagehide', () => { if (results.length) void flushResults(); });
+}
+
+/** Au chargement de la banque : les résultats de tous les ordinateurs remplacent la copie de ce navigateur */
+export async function pullStats(): Promise<boolean> {
+  const d = await call<{ stats: unknown }>('stats-get', {});
+  if (!d?.stats) return false;
+  saveStats(validStats(d.stats));
+  return true;
 }

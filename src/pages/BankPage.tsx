@@ -51,6 +51,11 @@ export function BankPage() {
               {open.aliases?.length ? <div>Réponses acceptées aussi : {open.aliases.join(', ')}</div> : null}
               {open.franchise && <div>Saga : {open.franchise}</div>}
               {open.genres?.length ? <div>Genres : {open.genres.join(', ')}</div> : null}
+              <div>
+                Difficulté : {DIFFICULTIES[open.difficulty].label}
+                {open.baseDifficulty && open.baseDifficulty !== open.difficulty ? ` (au départ ${DIFFICULTIES[open.baseDifficulty].label.toLowerCase()}, corrigée par vos parties)` : ''}
+                {open.popularity !== undefined ? ` · popularité ${open.popularity}/100 dans sa catégorie` : ''}
+              </div>
               {open.tags?.length ? <div>Mots-clés : {open.tags.join(', ')}</div> : null}
               {open.source && <div>Source : {open.source.video} à {Math.floor(open.source.at / 60)} min {Math.round(open.source.at % 60)} s</div>}
             </div>

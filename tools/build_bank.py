@@ -192,6 +192,46 @@ def make_cover(e, out: Path):
     subprocess.run([FFMPEG, '-v', 'error', '-y', '-ss', f'{t:.2f}', '-i', str(e['_video']), '-frames:v', '1', '-vf', vf, '-q:v', '4', str(out)], check=True)
 
 
+def difficulty_from_popularity(tracks: list, pop: dict, corrections: dict) -> str:
+    """Note de difficulté = 60 % popularité réelle + 40 % avis de l'IA (demande de Gabin, 14/12/2026).
+
+    Popularité classée DANS chaque catégorie (un jeu n'a pas autant de visites Wikipédia qu'un film) :
+    le quart le plus connu -> 1, le quart le moins connu -> 3, le reste -> 2.
+    Pour un morceau secondaire d'une œuvre (musique de scène de Star Wars…), la popularité est celle de l'œuvre :
+    on ne le rend jamais plus facile que l'avis de l'IA. Une difficulté écrite dans corrections.json reste prioritaire.
+    Ensuite, sur le site, les vraies parties corrigent encore la note (src/difficulty.ts).
+    """
+    import math
+    by_cat: dict[str, list] = {}
+    for t in tracks:
+        sc = (pop.get(t['id']) or {}).get('score')
+        if sc:
+            by_cat.setdefault(t['category'], []).append((math.log1p(sc), t['id']))
+    rank: dict[str, float] = {}
+    for cat, lst in by_cat.items():
+        lst.sort()
+        for i, (_, tid) in enumerate(lst):
+            rank[tid] = (i + 0.5) / len(lst)  # 0 = la moins connue de sa catégorie, 1 = la plus connue
+    main_song = re.compile(r'th[eè]me|g[ée]n[ée]rique|main|title|opening|intro', re.I)
+    changed = measured = 0
+    for t in tracks:
+        if t['id'] not in rank:
+            continue
+        measured += 1
+        t['popularity'] = round(rank[t['id']] * 100)
+        if 'difficulty' in (corrections.get(t['id']) or {}):
+            continue
+        ai = t['difficulty']
+        pd = 1 if rank[t['id']] >= 0.75 else 3 if rank[t['id']] < 0.25 else 2
+        d = int(0.6 * pd + 0.4 * ai + 0.5)
+        if t['category'] != 'chanson' and t.get('song') and (t.get('themes') or 0) > 1 and not main_song.search(t['song']):
+            d = max(d, ai)
+        if d != ai:
+            changed += 1
+        t['difficulty'] = d
+    return f'popularité réelle : {measured}/{len(tracks)} extraits mesurés, {changed} difficultés changées'
+
+
 def main():
     items = load_all()
     old = load_json(BANK / 'bank.json', {'tracks': []})
@@ -315,6 +355,10 @@ def main():
             tracks.append({k: v for k, v in t.items() if v is not None})
             if len(group) > 1:
                 report.append(f"doublon : {best['titre']}{' / ' + best['morceau'] if best.get('morceau') else ''} ×{len(group)} -> gardé {best['_slug']} @ {fmt(float(best['debut']))}")
+
+    # ---- difficulté avec des chiffres réels (tools/popularity.py : écoutes Deezer, visites Wikipédia) ----
+    pop_report = difficulty_from_popularity(tracks, load_json(WORK / 'popularity.json', {}), corrections)
+    report.append(pop_report)
 
     # ---- découpage ----
     (BANK / 'audio').mkdir(parents=True, exist_ok=True)

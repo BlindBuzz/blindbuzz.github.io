@@ -14,6 +14,10 @@ export interface Track {
   aliases?: string[];
   category: Category;
   difficulty: Difficulty;
+  /** difficulté de la banque avant correction par les vraies parties (src/difficulty.ts) */
+  baseDifficulty?: Difficulty;
+  /** popularité réelle dans sa catégorie, 0 à 100 (écoutes Deezer / visites Wikipédia, tools/popularity.py) */
+  popularity?: number;
   year?: number;
   /** Titre du morceau (« Hakuna Matata ») et interprète / compositeur */
   song?: string;

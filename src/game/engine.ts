@@ -1,5 +1,6 @@
 import { acceptedAnswers, bankUrl, checkAnswer, normalize } from '../bank';
-import { reportTrack } from '../cloud';
+import { pushResult, reportTrack } from '../cloud';
+import { roundRate } from '../difficulty';
 import { pickGage } from '../gages';
 import { markPlayed, matches, pickTracks, shuffle } from '../generate';
 import type { Card, Msg, PubEncore, Phase, PubGage, PubState, PubWrong, RemoteCmd, SpecialKind, Verdict } from '../net/protocol';
@@ -327,7 +328,7 @@ export class HostGame {
   /** l'extrait éclair est terminé : la musique ne doit plus jouer pendant l'écoute */
   get flashOver(): boolean { return this.s.special === 'flash' && this.elapsedMs() >= FLASH_MS; }
 
-  private reveal() {
+  private reveal(skipped = false) {
     this.s.buzzer = undefined;
     const t = this.track();
     if (t) {
@@ -337,6 +338,12 @@ export class HostGame {
         wrongs: this.s.wrongs.map((w) => ({ pid: w.pid, text: w.text, close: w.close })),
       });
       markPlayed([t.id]);
+      // la difficulté apprend des vraies parties (pas du mode test)
+      const rate = roundRate({
+        mode: this.settings.mode, players: this.s.players.filter((p) => Date.now() - p.lastSeen < ONLINE_MS).length,
+        found: this.s.found.length, listenedMs: this.elapsedMs(), flash: this.s.special === 'flash', skipped,
+      });
+      if (rate !== null && !this.s.local) pushResult(t.id, rate);
     }
     this.onSfx(this.s.found.length ? 'found' : 'bad');
     this.setPhase('reveal', this.settings.revealTime * 1000);
@@ -406,7 +413,7 @@ export class HostGame {
     const s = this.s;
     s.pausedLeft = undefined;
     if (s.phase === 'intro') return this.startListening();
-    if (s.phase === 'listen' || s.phase === 'buzz') return this.reveal();
+    if (s.phase === 'listen' || s.phase === 'buzz') return this.reveal(true);
     if (s.phase === 'reveal') return this.afterReveal();
     if (s.phase === 'scores') { s.idx++; return this.beginRound(); }
   }

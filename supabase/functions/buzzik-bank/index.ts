@@ -3,6 +3,7 @@
 // - action « bank »  (code Buzzik, tapé une fois sur le grand écran) : renvoie bank.json + des liens temporaires (24 h)
 //   vers chaque musique et jaquette.
 // - actions « played-get », « played-add » (code Buzzik) : musiques déjà jouées, partagées entre les ordinateurs (played.json).
+// - actions « stats-get », « stats-add » (code Buzzik) : qui trouve quelle musique (stats.json) -> la difficulté s'ajuste.
 // - action « report » (code Buzzik) : signaler une erreur dans une fiche (reports/<horodatage>-<hasard>.json, 300 au plus).
 // - actions « list », « upload », « remove » (code administrateur, seulement pour tools/upload_bank.py) : envoyer la banque.
 //   « reports », « reports-done » (code administrateur, tools/reports.py) : lire puis effacer les signalements.
@@ -82,8 +83,8 @@ const ID = /^[a-z0-9-]{1,120}$/;
 const REPORT = /^reports\/[0-9]{13}-[0-9a-f]{8}\.json$/;
 
 /** strict : toute erreur autre que « fichier absent » lève une exception (sinon played-add écraserait l'historique) */
-async function readPlayed(strict: boolean): Promise<Record<string, number>> {
-  const r = await storage(`/object/${BUCKET}/played.json`, { method: "GET" });
+async function readJson(path: string, strict: boolean): Promise<unknown> {
+  const r = await storage(`/object/${BUCKET}/${path}`, { method: "GET" });
   if (!r) { if (strict) throw new Error("lecture impossible"); return {}; }
   if (!r.ok) {
     const txt = await r.text().catch(() => "");
@@ -91,10 +92,25 @@ async function readPlayed(strict: boolean): Promise<Record<string, number>> {
     if (strict && !missing) throw new Error("lecture impossible");
     return {};
   }
-  let d: unknown;
-  try { d = await r.json(); } catch { if (strict) throw new Error("lecture impossible"); return {}; }
+  try { return await r.json(); } catch { if (strict) throw new Error("lecture impossible"); return {}; }
+}
+
+async function readPlayed(strict: boolean): Promise<Record<string, number>> {
+  const d = await readJson("played.json", strict);
   const out: Record<string, number> = {};
   if (d && typeof d === "object" && !Array.isArray(d)) for (const [k, v] of Object.entries(d)) if (ID.test(k) && typeof v === "number") out[k] = v;
+  return out;
+}
+
+/** résultats des parties : { id: [nombre de parties, somme des taux de réussite] } */
+async function readStats(strict: boolean): Promise<Record<string, [number, number]>> {
+  const d = await readJson("stats.json", strict);
+  const out: Record<string, [number, number]> = {};
+  if (d && typeof d === "object" && !Array.isArray(d)) {
+    for (const [k, v] of Object.entries(d)) {
+      if (ID.test(k) && Array.isArray(v) && v.length === 2 && typeof v[0] === "number" && typeof v[1] === "number" && v[0] >= 0 && v[1] >= 0 && v[1] <= v[0]) out[k] = [v[0], v[1]];
+    }
+  }
   return out;
 }
 
@@ -133,7 +149,7 @@ Deno.serve(async (req) => {
     }
 
     // ---- petites données partagées entre les ordinateurs des joueurs (code Buzzik) ----
-    if (action === "played-get" || action === "played-add" || action === "report") {
+    if (action === "played-get" || action === "played-add" || action === "report" || action === "stats-get" || action === "stats-add") {
       if (!(await same(code, Deno.env.get("BUZZIK_CODE")))) {
         await new Promise((r) => setTimeout(r, 800));
         return reply(401, { error: "code" });
@@ -148,6 +164,22 @@ Deno.serve(async (req) => {
         // on garde les 5000 plus récents (la banque en compte ~1600)
         const kept = Object.fromEntries(Object.entries(played).sort((a, b) => b[1] - a[1]).slice(0, 5000));
         await writeJson("played.json", kept);
+        return reply(200, { ok: true });
+      }
+      // strict : une panne de lecture renvoie une erreur (sinon les écrans remplaceraient leur copie par une liste vide)
+      if (action === "stats-get") return reply(200, { stats: await readStats(true) });
+      if (action === "stats-add") {
+        const list: { id: string; r: number }[] = Array.isArray(body.results) ? body.results : [];
+        if (!list.length || list.length > 200 || list.some((x) => !x || typeof x.id !== "string" || !ID.test(x.id) || typeof x.r !== "number" || !(x.r >= 0 && x.r <= 1))) {
+          return reply(400, { error: "résultats refusés" });
+        }
+        const stats = await readStats(true);
+        for (const { id, r } of list) {
+          const [n, s] = Object.hasOwn(stats, id) ? stats[id] : [0, 0];
+          // plafond : au-delà de 200 parties, les plus anciennes comptent de moins en moins (la difficulté reste vivante)
+          stats[id] = n >= 200 ? [200, Math.round((s * 199 / 200 + r) * 100) / 100] : [n + 1, Math.round((s + r) * 100) / 100];
+        }
+        await writeJson("stats.json", stats);
         return reply(200, { ok: true });
       }
       // report : une fiche erronée signalée depuis un grand écran

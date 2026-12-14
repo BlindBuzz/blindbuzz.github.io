@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getConfig } from './config';
 import type { Bank, Category, Difficulty, Track } from './types';
 import { genresOf } from './genres';
+import { localStats, playedDifficulty } from './difficulty';
 
 export const CATEGORIES: Record<Category, { label: string; plural: string; emoji: string; color: string }> = {
   film: { label: 'Film', plural: 'Films', emoji: '🎬', color: '#ff4d6d' },
@@ -40,7 +41,18 @@ export type BankState = Bank & { locked?: 'need' | 'bad' | 'changed' | 'error' }
 export const getCode = () => { try { return localStorage.getItem(CODE_KEY) ?? ''; } catch { return ''; } };
 export function setCode(c: string) { try { if (c) localStorage.setItem(CODE_KEY, c); else localStorage.removeItem(CODE_KEY); } catch { /* ignore */ } }
 
-const tidy = (b: Partial<Bank>): Bank => ({ version: 1, updated: b.updated, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({ ...t, genres: genresOf(t) })) : [] });
+const tidy = (b: Partial<Bank>): Bank => {
+  const stats = localStats();
+  return { version: 1, updated: b.updated, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
+    ...t, genres: genresOf(t), baseDifficulty: t.difficulty, difficulty: playedDifficulty(t.difficulty, stats[t.id]),
+  })) : [] };
+};
+/** Résultats des parties reçus d'un autre ordinateur : on recalcule la difficulté des musiques déjà chargées */
+export async function applyStats(): Promise<void> {
+  const b = await loadBank();
+  const stats = localStats();
+  for (const t of b.tracks) t.difficulty = playedDifficulty(t.baseDifficulty ?? t.difficulty, stats[t.id]);
+}
 
 async function fromLocal(): Promise<Bank | null> {
   if (/[?&]cloud\b/.test(location.search)) return null;
