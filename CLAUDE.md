@@ -90,6 +90,13 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
   build_bank (`add_objets`, après loudness) les ajoute à bank.json + covers. Test : `node tests/e2e.mjs --only=objets`.
   Nouvelles images : relire une planche (une affiche avec la date donne la réponse !).
 
+## Thèmes prêts à jouer (15/12/2026, demande de Gabin : « toutes les sous-catégories de plus de 50 musiques », lisible)
+- `src/themes.ts` : `FAMILIES` (Pour commencer, Par époque, Chansons, Cinéma, Séries & télé, Animation, Jeux vidéo ; + Objets en TimeBuzz via `familiesFor`).
+  Un thème n'apparaît que s'il a ≥ 50 musiques (`MIN_THEME_TRACKS`) : les petits (K-pop, reggae, pubs…) se montreront seuls quand la banque grandira.
+- Filtre `Filters.tags` = sous-genre EXACT (pas un mot du titre) ; `genre()` reprend les regroupements de `genres.ts`.
+- Affichage `components/ThemeBrowser.tsx` (accueil + « Changer de thème ») : une rangée qui défile par famille, puces de familles, « Tout voir », recherche.
+- Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).

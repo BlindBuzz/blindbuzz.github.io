@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matches, pickTracks } from './generate';
-import { THEMES, themeCount, TIME_THEMES } from './themes';
+import { FAMILIES, familiesFor, THEMES, themeCount, TIME_THEMES } from './themes';
 import type { Category, Track } from './types';
 
 const CATS: Category[] = ['film', 'serie', 'dessin-anime', 'anime', 'jeu-video', 'chanson', 'tv', 'autre'];
@@ -9,7 +9,7 @@ const bank: Track[] = [];
 let n = 0;
 for (const category of CATS) {
   for (const difficulty of [1, 2, 3] as const) {
-    for (const year of [1975, 1985, 1995, 2003, 2012, 2020, undefined]) {
+    for (const year of [1965, 1975, 1985, 1995, 2003, 2012, 2020, undefined]) {
       const franchise = ['Disney', 'Pokémon', 'Mario', 'Star Wars', undefined][n % 5];
       bank.push({ id: `t${n++}`, title: `Titre ${n}`, category, difficulty, year, franchise, audio: '' });
     }
@@ -46,11 +46,12 @@ describe('thèmes', () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
     for (const t of THEMES) {
       const f = t.filters;
-      expect(f.categories.length + f.difficulties.length + f.keywords.length + (f.yearFrom ? 1 : 0) + (f.yearTo ? 1 : 0)).toBeGreaterThan(0);
+      expect(f.categories.length + f.difficulties.length + f.keywords.length + (f.tags?.length ?? 0) + (f.yearFrom ? 1 : 0) + (f.yearTo ? 1 : 0)).toBeGreaterThan(0);
     }
   });
 
-  for (const theme of THEMES) {
+  // la banque factice n'a pas de sous-genres : les thèmes par sous-genre sont testés plus bas
+  for (const theme of THEMES.filter((t) => !t.filters.tags)) {
     it(`${theme.name} : seulement des pistes qui respectent les filtres`, () => {
       const pick = pickTracks(bank, theme.filters, 20);
       expect(pick.tracks.length).toBeGreaterThan(0);
@@ -65,4 +66,23 @@ describe('thèmes', () => {
       expect(themeCount(theme, bank)).toBeGreaterThan(0);
     });
   }
+});
+
+describe('thèmes par sous-genre (tags)', () => {
+  const mk = (id: string, category: Category, tags: string[]): Track => ({ id, title: id, category, difficulty: 2, year: 2000, tags, audio: '' });
+  const tb = [mk('r1', 'chanson', ['Rock']), mk('r2', 'chanson', ['hard rock']), mk('p1', 'chanson', ['pop']), mk('f1', 'film', ['rock']), mk('dc', 'chanson', ['pop', 'dance'])];
+  const th = (id: string) => THEMES.find((t) => t.id === id)!;
+  it('le sous-genre doit être exact (pas « dance » dans le titre « Dancing Queen »)', () => {
+    const dq = { ...mk('dq', 'chanson', ['disco']), title: 'Dancing Queen' };
+    expect(matches(dq, th('dance').filters)).toBe(false);
+    expect(matches(tb[4], th('dance').filters)).toBe(true);
+  });
+  it('Rock = tous les sous-genres du genre Rock, seulement des chansons', () => {
+    expect(tb.filter((t) => matches(t, th('rock').filters)).map((t) => t.id)).toEqual(['r1', 'r2']);
+  });
+  it('familles : ids uniques, aucun thème vide', () => {
+    expect(FAMILIES.every((f) => f.themes.length > 0)).toBe(true);
+    expect(new Set(FAMILIES.map((f) => f.id)).size).toBe(FAMILIES.length);
+    expect(familiesFor(true)[0].themes).toBe(TIME_THEMES);
+  });
 });

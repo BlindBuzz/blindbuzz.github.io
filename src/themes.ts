@@ -1,5 +1,7 @@
+import { normalize } from './bank';
 import { matches } from './generate';
-import type { Filters, Track } from './types';
+import { GENRES } from './genres';
+import type { Category, Filters, Track } from './types';
 
 /** Thèmes « prêts à jouer » de la page d'accueil : un clic = une partie. Les mots-clés sont écrits sans accent, en minuscules. */
 export interface Theme {
@@ -11,6 +13,14 @@ export interface Theme {
   filters: Filters;
   /** Nombre de musiques de la partie (20 par défaut) */
   count?: number;
+}
+
+/** Une famille de thèmes = une rangée de cartes sur l'accueil (« Cinéma », « Jeux vidéo »…) */
+export interface ThemeFamily {
+  id: string;
+  name: string;
+  emoji: string;
+  themes: Theme[];
 }
 
 /** Thèmes d'objets & monuments : seulement en TimeBuzz (les filtres sont à utiliser avec `needYear`) */
@@ -26,32 +36,160 @@ export const TIME_THEMES: Theme[] = [
   { id: 'objets-mode', name: 'Mode & culture', emoji: '👗', colors: ['#f783ac', '#a61e4d'], filters: { categories: ['objet'], difficulties: [], keywords: ['mode'] } },
 ];
 
-const F = (over: Partial<Filters> = {}): Filters => ({ categories: [], difficulties: [], keywords: [], ...over });
+const TIME_FAMILY: ThemeFamily = { id: 'objets', name: 'Objets & monuments', emoji: '🏛️', themes: TIME_THEMES };
 
-export const THEMES: Theme[] = [
-  { id: 'annees-70', name: 'Années 70', emoji: '🕺', colors: ['#f59f00', '#d9480f'], filters: F({ categories: ['chanson'], yearFrom: 1970, yearTo: 1979 }) },
-  { id: 'annees-80', name: 'Années 80', emoji: '📼', colors: ['#f06595', '#7048e8'], filters: F({ categories: ['chanson'], yearFrom: 1980, yearTo: 1989 }) },
-  { id: 'annees-90', name: 'Années 90', emoji: '💿', colors: ['#20c997', '#1971c2'], filters: F({ categories: ['chanson'], yearFrom: 1990, yearTo: 1999 }) },
-  { id: 'annees-2000', name: 'Années 2000', emoji: '📱', colors: ['#ff6b6b', '#c2255c'], filters: F({ categories: ['chanson'], yearFrom: 2000, yearTo: 2009 }) },
-  { id: 'annees-2010', name: 'Années 2010', emoji: '🎧', colors: ['#4dabf7', '#5f3dc4'], filters: F({ categories: ['chanson'], yearFrom: 2010, yearTo: 2019 }) },
-  { id: 'tubes-recents', name: 'Tubes récents', emoji: '🔥', colors: ['#ff922b', '#e03131'], filters: F({ categories: ['chanson'], yearFrom: 2018 }) },
-  { id: 'disney', name: 'Disney', emoji: '🏰', colors: ['#4c6ef5', '#9c36b5'], filters: F({ keywords: ['disney'] }) },
-  { id: 'dessins-animes', name: 'Dessins animés', emoji: '🧸', colors: ['#ffa94d', '#e8590c'], filters: F({ categories: ['dessin-anime'] }) },
-  { id: 'generiques-series', name: 'Génériques de séries', emoji: '📺', colors: ['#339af0', '#1864ab'], filters: F({ categories: ['serie'] }) },
-  { id: 'animes', name: 'Animés', emoji: '🍥', colors: ['#f783ac', '#ae3ec9'], filters: F({ categories: ['anime'] }) },
-  { id: 'jv-retro', name: 'Jeux vidéo rétro', emoji: '🕹️', colors: ['#51cf66', '#2b8a3e'], filters: F({ categories: ['jeu-video'], yearTo: 2004 }) },
-  { id: 'jv-recents', name: 'Jeux vidéo récents', emoji: '🎮', colors: ['#22b8cf', '#1c7ed6'], filters: F({ categories: ['jeu-video'], yearFrom: 2015 }) },
-  { id: 'cinema', name: 'Cinéma', emoji: '🎬', colors: ['#ff6b81', '#a61e4d'], filters: F({ categories: ['film'] }) },
-  { id: 'emissions-tv', name: 'Émissions TV', emoji: '📡', colors: ['#ffd43b', '#f08c00'], filters: F({ categories: ['tv'] }) },
-  { id: 'facile', name: 'Tout mélangé facile', emoji: '😎', colors: ['#69db7c', '#0ca678'], filters: F({ difficulties: [1] }) },
-  { id: 'connaisseurs', name: 'Spécial connaisseurs', emoji: '🧠', colors: ['#845ef7', '#3b1c8c'], filters: F({ difficulties: [3] }) },
-  { id: 'sagas', name: 'Sagas cultes', emoji: '⚔️', colors: ['#364fc7', '#101a52'], filters: F({ keywords: ['star wars', 'harry potter', 'seigneur des anneaux', 'marvel', 'dc', 'james bond', 'batman'] }) },
-  { id: 'pokemon', name: 'Pokémon', emoji: '⚡', colors: ['#fcc419', '#e03131'], filters: F({ keywords: ['pokemon'] }) },
-  { id: 'nintendo', name: 'Nintendo', emoji: '🍄', colors: ['#fa5252', '#c92a2a'], filters: F({ keywords: ['mario', 'zelda', 'pokemon', 'animal crossing', 'smash', 'kirby', 'metroid'] }) },
+const F = (over: Partial<Filters> = {}): Filters => ({ categories: [], difficulties: [], keywords: [], ...over });
+/** Sous-genres écrits comme dans la banque -> forme comparable (`normalize`) */
+const tags = (...t: string[]) => t.map(normalize);
+/** Sous-genres d'un genre « grand public » de genres.ts (« Comédie » = comédie, humour, parodie…) */
+const genre = (group: keyof typeof GENRES, name: string) => {
+  const g = GENRES[group].find((x) => x.name === name);
+  if (!g) throw new Error(`genre inconnu : ${name}`);
+  return tags(...g.keys);
+};
+const SCREEN: Category[] = ['film', 'serie'];
+const CARTOON: Category[] = ['dessin-anime', 'anime'];
+const ALL: Category[] = ['film', 'serie', 'dessin-anime', 'anime', 'jeu-video', 'chanson', 'tv'];
+const decade = (from: number, cats: Category[] = ALL) => F({ categories: cats, yearFrom: from, yearTo: from + 9 });
+
+type Raw = [id: string, name: string, emoji: string, filters: Filters];
+/** Couleurs de la famille, données à tour de rôle aux cartes */
+function family(id: string, name: string, emoji: string, palette: [string, string][], raw: Raw[]): ThemeFamily {
+  return { id, name, emoji, themes: raw.map(([tid, tname, temoji, filters], i) => ({ id: tid, name: tname, emoji: temoji, filters, colors: palette[i % palette.length] })) };
+}
+
+export const FAMILIES: ThemeFamily[] = [
+  family('essentiels', 'Pour commencer', '⭐', [['#69db7c', '#0ca678'], ['#ffa94d', '#e8590c'], ['#845ef7', '#3b1c8c'], ['#f06595', '#a61e4d']], [
+    ['tout', 'Tout mélangé', '🎲', F({ categories: ALL })],
+    ['facile', 'Tout mélangé facile', '😎', F({ categories: ALL, difficulties: [1] })],
+    ['moyen', 'Tout mélangé moyen', '🙂', F({ categories: ALL, difficulties: [2] })],
+    ['connaisseurs', 'Spécial connaisseurs', '🧠', F({ categories: ALL, difficulties: [3] })],
+    ['cultes', 'Les cultes', '🏆', F({ categories: ALL, tags: tags('culte') })],
+    ['famille', 'En famille', '👨‍👩‍👧', F({ categories: ALL, tags: tags('famille', 'enfants') })],
+    ['ados', 'Spécial ados', '🛹', F({ categories: ALL, tags: tags('ados') })],
+    ['adultes', 'Entre adultes', '🍷', F({ categories: ALL, tags: tags('adulte') })],
+  ]),
+  family('epoques', 'Par époque (tout confondu)', '📅', [['#f59f00', '#d9480f'], ['#f06595', '#7048e8'], ['#20c997', '#1971c2'], ['#ff6b6b', '#c2255c'], ['#4dabf7', '#5f3dc4'], ['#ff922b', '#e03131']], [
+    ['vintage', 'Avant 1970', '📻', F({ categories: ALL, yearTo: 1969 })],
+    ['tout-70', 'Années 70', '🕺', decade(1970)],
+    ['tout-80', 'Années 80', '📼', decade(1980)],
+    ['tout-90', 'Années 90', '💿', decade(1990)],
+    ['tout-2000', 'Années 2000', '📱', decade(2000)],
+    ['tout-2010', 'Années 2010', '🎧', decade(2010)],
+    ['tout-2020', 'Années 2020', '🚀', F({ categories: ALL, yearFrom: 2020 })],
+  ]),
+  family('chansons', 'Chansons', '🎤', [['#f06595', '#7048e8'], ['#ff922b', '#e03131'], ['#20c997', '#1971c2'], ['#fcc419', '#e8590c'], ['#4dabf7', '#5f3dc4'], ['#e599f7', '#862e9c']], [
+    ['chansons', 'Toutes les chansons', '🎶', F({ categories: ['chanson'] })],
+    ['annees-70', 'Tubes des années 70', '🕺', decade(1970, ['chanson'])],
+    ['annees-80', 'Tubes des années 80', '📼', decade(1980, ['chanson'])],
+    ['annees-90', 'Tubes des années 90', '💿', decade(1990, ['chanson'])],
+    ['annees-2000', 'Tubes des années 2000', '📱', decade(2000, ['chanson'])],
+    ['annees-2010', 'Tubes des années 2010', '🎧', decade(2010, ['chanson'])],
+    ['tubes-recents', 'Tubes récents', '🔥', F({ categories: ['chanson'], yearFrom: 2018 })],
+    ['en-francais', 'Chansons en français', '💬', F({ categories: ['chanson'], tags: tags('en français', 'chanson française', 'variété française') })],
+    ['en-anglais', 'Chansons en anglais', '🌍', F({ categories: ['chanson'], tags: tags('en anglais') })],
+    ['pop', 'Pop', '🍭', F({ categories: ['chanson'], tags: genre('musique', 'Pop') })],
+    ['rock', 'Rock', '🎸', F({ categories: ['chanson'], tags: genre('musique', 'Rock') })],
+    ['variete', 'Variété française', '🪗', F({ categories: ['chanson'], tags: genre('musique', 'Variété française') })],
+    ['dance', 'Dance & électro', '🪩', F({ categories: ['chanson'], tags: genre('musique', 'Dance / électro') })],
+    ['rap', 'Rap & hip-hop', '🎙️', F({ categories: ['chanson'], tags: genre('musique', 'Rap / hip-hop') })],
+    ['rnb', 'R&B & soul', '💜', F({ categories: ['chanson'], tags: genre('musique', 'R&B / soul') })],
+    ['ballades', 'Ballades & slows', '🌹', F({ categories: ['chanson'], tags: tags('ballade', 'slow') })],
+    ['disco', 'Disco & funk', '🕺', F({ categories: ['chanson'], tags: genre('musique', 'Disco / funk') })],
+    ['metal', 'Metal & punk', '🤘', F({ categories: ['chanson'], tags: genre('musique', 'Metal / punk') })],
+    ['kpop', 'K-pop', '💫', F({ categories: ['chanson'], tags: tags('k-pop', 'coréen', 'en coréen') })],
+    ['reggae', 'Reggae', '🌴', F({ categories: ['chanson'], tags: genre('musique', 'Reggae') })],
+    ['groupes', 'Groupes', '👥', F({ categories: ['chanson'], tags: tags('groupe', 'girls band', 'boys band') })],
+    ['chanteuses', 'Chanteuses', '👩‍🎤', F({ categories: ['chanson'], tags: tags('chanteuse') })],
+    ['chanteurs', 'Chanteurs', '👨‍🎤', F({ categories: ['chanson'], tags: tags('chanteur') })],
+    ['duos', 'Duos', '💞', F({ categories: ['chanson'], tags: tags('duo') })],
+    ['comedies-musicales', 'Comédies musicales', '🎭', F({ tags: tags('comédie musicale', 'musical') })],
+  ]),
+  family('cinema', 'Cinéma', '🎬', [['#ff6b81', '#a61e4d'], ['#364fc7', '#101a52'], ['#ffa94d', '#c92a2a'], ['#495057', '#111']], [
+    ['cinema', 'Tout le cinéma', '🎬', F({ categories: ['film'] })],
+    ['films-cultes', 'Films cultes', '🏆', F({ categories: ['film'], tags: tags('culte') })],
+    ['films-80', 'Films des années 80', '📼', decade(1980, ['film'])],
+    ['films-90', 'Films des années 90', '💿', decade(1990, ['film'])],
+    ['films-2000', 'Films des années 2000', '📀', decade(2000, ['film'])],
+    ['films-2010', 'Films des années 2010', '🍿', decade(2010, ['film'])],
+    ['action', 'Action', '💥', F({ categories: SCREEN, tags: genre('ecran', 'Action') })],
+    ['aventure', 'Aventure', '🗺️', F({ categories: SCREEN, tags: genre('ecran', 'Aventure') })],
+    ['comedie', 'Comédie', '😂', F({ categories: SCREEN, tags: genre('ecran', 'Comédie') })],
+    ['drame', 'Drame', '🎭', F({ categories: SCREEN, tags: genre('ecran', 'Drame') })],
+    ['sf', 'Science-fiction', '🛸', F({ categories: SCREEN, tags: genre('ecran', 'Science-fiction') })],
+    ['fantastique', 'Fantastique', '🧙', F({ categories: SCREEN, tags: genre('ecran', 'Fantastique') })],
+    ['horreur', 'Horreur', '🔪', F({ categories: SCREEN, tags: genre('ecran', 'Horreur') })],
+    ['thriller', 'Thriller', '🕵️', F({ categories: SCREEN, tags: genre('ecran', 'Thriller') })],
+    ['romance', 'Romance', '❤️', F({ categories: SCREEN, tags: genre('ecran', 'Romance') })],
+    ['policier', 'Policier & enquête', '🚓', F({ categories: SCREEN, tags: genre('ecran', 'Policier / enquête') })],
+    ['historique', 'Histoire & guerre', '⚔️', F({ categories: SCREEN, tags: genre('ecran', 'Historique / guerre') })],
+    ['western', 'Western', '🤠', F({ categories: SCREEN, tags: genre('ecran', 'Western') })],
+    ['super-heros', 'Super-héros', '🦸', F({ tags: genre('ecran', 'Super-héros') })],
+    ['espionnage', 'Espionnage & James Bond', '🍸', F({ categories: SCREEN, tags: genre('ecran', 'Espionnage') })],
+    ['star-wars', 'Star Wars', '🌌', F({ keywords: ['star wars'] })],
+    ['sagas', 'Sagas cultes', '🗡️', F({ keywords: ['star wars', 'harry potter', 'seigneur des anneaux', 'marvel', 'dc', 'james bond', 'batman'] })],
+    ['films-francais', 'Films français', '🥐', F({ categories: ['film'], tags: tags('français') })],
+    ['films-espace', 'Dans l\'espace', '🪐', F({ categories: SCREEN, tags: tags('espace', 'space opera') })],
+  ]),
+  family('tele', 'Séries & télé', '📺', [['#339af0', '#1864ab'], ['#ffd43b', '#f08c00'], ['#20c997', '#087f5b']], [
+    ['generiques-series', 'Génériques de séries', '📺', F({ categories: ['serie'] })],
+    ['series-cultes', 'Séries cultes', '🏆', F({ categories: ['serie'], tags: tags('culte') })],
+    ['emissions-tv', 'Émissions TV', '📡', F({ categories: ['tv'] })],
+    ['tele-francaise', 'Télé française', '🥖', F({ categories: ['tv', 'serie'], tags: tags('télé française', 'français') })],
+    ['divertissement', 'Divertissements & jeux TV', '🎰', F({ categories: ['tv'], tags: tags('divertissement', 'jeu télévisé', 'télé-réalité') })],
+    ['pubs', 'Pubs & jingles', '📣', F({ categories: ['tv'], tags: tags('publicité', 'jingle') })],
+    ['tele-avant-2000', 'La télé d\'avant 2000', '📼', F({ categories: ['tv', 'serie'], yearTo: 1999 })],
+    ['tele-depuis-2000', 'La télé depuis 2000', '📲', F({ categories: ['tv', 'serie'], yearFrom: 2000 })],
+  ]),
+  family('animation', 'Dessins animés & animés', '🧸', [['#ffa94d', '#e8590c'], ['#4c6ef5', '#9c36b5'], ['#f783ac', '#ae3ec9'], ['#38d9a9', '#0b7285']], [
+    ['dessins-animes', 'Dessins animés', '🧸', F({ categories: ['dessin-anime'] })],
+    ['disney', 'Disney', '🏰', F({ keywords: ['disney'] })],
+    ['animes', 'Animés japonais', '🍥', F({ categories: ['anime'] })],
+    ['shonen', 'Shōnen', '🔥', F({ categories: ['anime'], tags: tags('shōnen', 'shonen') })],
+    ['films-animation', 'Films d\'animation', '🎞️', F({ categories: CARTOON, tags: tags('film d\'animation') })],
+    ['series-animees', 'Séries animées', '📺', F({ categories: CARTOON, tags: tags('série animée') })],
+    ['dessins-animes-enfants', 'Pour les enfants', '🎈', F({ categories: CARTOON, tags: tags('enfants') })],
+    ['chansons-disney', 'Chansons de dessins animés', '🎵', F({ categories: CARTOON, tags: tags('comédie musicale') })],
+    ['generiques-80-90', 'Génériques des années 80-90', '📼', F({ categories: CARTOON, yearFrom: 1980, yearTo: 1999 })],
+    ['animation-2000', 'Animation depuis 2000', '✨', F({ categories: CARTOON, yearFrom: 2000 })],
+    ['animation-aventure', 'Aventure animée', '🗺️', F({ categories: CARTOON, tags: tags('aventure') })],
+    ['animation-action', 'Action animée', '⚡', F({ categories: CARTOON, tags: tags('action') })],
+    ['animation-comedie', 'Comédie animée', '😂', F({ categories: CARTOON, tags: tags('comédie') })],
+  ]),
+  family('jeux', 'Jeux vidéo', '🎮', [['#51cf66', '#2b8a3e'], ['#22b8cf', '#1c7ed6'], ['#fa5252', '#c92a2a'], ['#fcc419', '#e03131'], ['#748ffc', '#3b5bdb']], [
+    ['jeux', 'Tous les jeux vidéo', '🎮', F({ categories: ['jeu-video'] })],
+    ['jv-retro', 'Jeux vidéo rétro', '🕹️', F({ categories: ['jeu-video'], yearTo: 2004 })],
+    ['jv-2000', 'Jeux des années 2000', '📀', decade(2000, ['jeu-video'])],
+    ['jv-2010', 'Jeux des années 2010', '💾', decade(2010, ['jeu-video'])],
+    ['jv-recents', 'Jeux vidéo récents', '✨', F({ categories: ['jeu-video'], yearFrom: 2015 })],
+    ['nintendo', 'Nintendo', '🍄', F({ categories: ['jeu-video'], tags: tags('nintendo') })],
+    ['pokemon', 'Pokémon', '⚡', F({ keywords: ['pokemon'] })],
+    ['playstation', 'PlayStation', '🎮', F({ categories: ['jeu-video'], tags: tags('playstation', 'ps1', 'ps2', 'ps3', 'ps4', 'ps5', 'sony') })],
+    ['xbox', 'Xbox', '🟢', F({ categories: ['jeu-video'], tags: tags('xbox', 'xbox 360') })],
+    ['pc', 'Jeux PC', '🖥️', F({ categories: ['jeu-video'], tags: tags('pc') })],
+    ['switch', 'Switch', '🔴', F({ categories: ['jeu-video'], tags: tags('switch') })],
+    ['rpg', 'RPG', '🐉', F({ categories: ['jeu-video'], tags: genre('jeu', 'RPG') })],
+    ['action-aventure', 'Action-aventure', '🗡️', F({ categories: ['jeu-video'], tags: genre('jeu', 'Action-aventure') })],
+    ['plateforme', 'Plateforme', '🍄', F({ categories: ['jeu-video'], tags: genre('jeu', 'Plateforme') })],
+    ['monde-ouvert', 'Monde ouvert', '🌍', F({ categories: ['jeu-video'], tags: genre('jeu', 'Monde ouvert') })],
+    ['jeux-japonais', 'Jeux japonais', '🎌', F({ categories: ['jeu-video'], tags: tags('japonais') })],
+    ['independants', 'Jeux indépendants', '🌱', F({ categories: ['jeu-video'], tags: tags('indépendant') })],
+    ['multijoueur', 'Multijoueur', '👾', F({ categories: ['jeu-video'], tags: tags('multijoueur', 'party game') })],
+    ['jv-fantasy', 'Fantasy', '🧝', F({ categories: ['jeu-video'], tags: tags('fantasy') })],
+    ['jv-famille', 'Jeux pour toute la famille', '👨‍👩‍👧', F({ categories: ['jeu-video'], tags: tags('famille') })],
+  ]),
 ];
 
-/** Nombre minimum de musiques pour qu'un thème soit proposé */
-export const MIN_THEME_TRACKS = 10;
+/** Tous les thèmes de BlindBuzz, à plat */
+export const THEMES: Theme[] = FAMILIES.flatMap((f) => f.themes);
+
+/** Familles affichées : en TimeBuzz, les objets & monuments d'abord */
+export function familiesFor(time: boolean): ThemeFamily[] {
+  return time ? [TIME_FAMILY, ...FAMILIES] : FAMILIES;
+}
+
+/** Nombre minimum de musiques pour qu'un thème soit proposé (demande de Gabin : plus de 50 musiques différentes) */
+export const MIN_THEME_TRACKS = 50;
 
 export function themeCount(theme: Theme, bank: Track[]): number {
   return bank.filter((t) => matches(t, theme.filters)).length;

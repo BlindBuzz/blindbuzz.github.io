@@ -638,6 +638,24 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .theme-main small { opacity: .9; }
 .theme-endless { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 1.1em; cursor: pointer; }
 .theme-endless:hover { background: rgba(0,0,0,.65); }
+/* thèmes rangés par familles (components/ThemeBrowser.tsx) */
+.theme-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.theme-head h2 { margin: 0; }
+.theme-search { flex: 0 1 340px; min-width: 200px; }
+.theme-chips { gap: 6px; }
+.theme-family { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.theme-family-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.theme-family-head h3 { margin: 0; font-size: 1.1em; }
+.theme-row-wrap { position: relative; }
+.theme-row { display: grid; grid-auto-flow: column; grid-auto-columns: 158px; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; padding: 6px 2px 10px; scrollbar-width: thin; }
+.theme-row > .theme-card { scroll-snap-align: start; }
+.theme-row .theme-main, .theme-browser .theme-grid .theme-main { min-height: 112px; padding: 10px 8px; }
+.theme-row .theme-emoji, .theme-browser .theme-grid .theme-emoji { font-size: 2.2em; }
+.theme-browser .theme-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.theme-arrow { position: absolute; top: 50%; z-index: 2; width: 36px; height: 36px; margin-top: -20px; border-radius: 50%; border: 1px solid var(--line); background: rgba(20,10,35,.85); color: #fff; font-size: 1.4em; line-height: 1; cursor: pointer; opacity: 0; transition: opacity var(--dur-2); }
+.theme-arrow.left { left: -8px; } .theme-arrow.right { right: -8px; }
+.theme-row-wrap:hover .theme-arrow { opacity: 1; }
+@media (hover: none) { .theme-arrow { display: none; } }
 
 /* ---- TimeBuzz ---- */
 .app-switch { margin-right: 8px; border-radius: 999px; white-space: nowrap; }

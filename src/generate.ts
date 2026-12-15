@@ -235,11 +235,23 @@ function matchesRest(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean })
   if (f.needYear && !t.year) return false;
   if (f.yearFrom && (!t.year || t.year < f.yearFrom)) return false;
   if (f.yearTo && (!t.year || t.year > f.yearTo)) return false;
+  if (f.tags?.length) {
+    const tg = normTags(t);
+    if (!f.tags.some((k) => tg.has(k))) return false;
+  }
   if (f.keywords.length) {
     const hay = ` ${normalize([t.franchise, t.title, t.artist, ...(t.tags ?? []), ...(t.genres ?? [])].filter(Boolean).join(' '))} `;
     if (!f.keywords.some((k) => hay.includes(` ${k}`))) return false;
   }
   return true;
+}
+
+const TAGS_CACHE = new WeakMap<Track, Set<string>>();
+/** Sous-genres d'une musique écrits comme `normalize` (mis en cache : les thèmes les comptent souvent) */
+function normTags(t: Track): Set<string> {
+  let s = TAGS_CACHE.get(t);
+  if (!s) { s = new Set((t.tags ?? []).map(normalize)); TAGS_CACHE.set(t, s); }
+  return s;
 }
 
 export function shuffle<T>(a: T[]): T[] {

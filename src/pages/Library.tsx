@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { filtersFor, setApp, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
-import { MIN_THEME_TRACKS, THEMES, TIME_THEMES, themeCount, type Theme } from '../themes';
+import { familiesFor } from '../themes';
+import { ThemeBrowser } from '../components/ThemeBrowser';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
 import { cssVars, tilt } from '../components/fx';
 import { TrackRow, usePreviewId } from '../components/TrackBits';
@@ -130,10 +131,8 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
   const pickCount = (n: number) => { setCount(n); localStorage.setItem(KEY_COUNT, String(n)); };
   const pickMode = (m: GameMode) => { setMode(m); localStorage.setItem(KEY_MODE, m); };
 
-  const themes = useMemo(
-    () => (time ? [...TIME_THEMES, ...THEMES] : THEMES).map((t) => ({ theme: t, n: themeCount({ ...t, filters: filtersFor(t.filters, app) }, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
-    [tracks, app, time],
-  );
+  const families = useMemo(() => familiesFor(time), [time]);
+  const adapt = useCallback((f: Filters) => filtersFor(f, app), [app]);
 
   const settings = () => {
     const s = lastSettings();
@@ -173,28 +172,9 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
         </div>
       </div>
 
-      {themes.length > 0 && (
-        <div className="col">
-          <h2>🎯 Thèmes prêts à jouer</h2>
-          <div className="theme-grid">
-            {themes.map(({ theme, n }, i) => <ThemeCard key={theme.id} i={i} theme={theme} n={n} onPlay={() => launch(theme.name, theme.filters, theme.count ?? 20)} onEndless={() => launch(`${theme.name} (sans fin)`, theme.filters, 0, true)} />)}
-          </div>
-        </div>
-      )}
+      <ThemeBrowser families={families} tracks={tracks} adapt={adapt}
+        onPlay={(t) => launch(t.name, t.filters, t.count ?? 20)} onEndless={(t) => launch(`${t.name} (sans fin)`, t.filters, 0, true)} />
     </>
-  );
-}
-
-function ThemeCard({ theme, n, i, onPlay, onEndless }: { theme: Theme; n: number; i: number; onPlay: () => void; onEndless: () => void }) {
-  return (
-    <div className="theme-card stagger-up" style={{ background: `linear-gradient(135deg, ${theme.colors[0]}, ${theme.colors[1]})`, ...cssVars({ '--i': Math.min(i, 16) }) }} {...tilt}>
-      <button className="theme-main" onClick={onPlay} title={`Jouer ${theme.name}`}>
-        <span className="theme-emoji">{theme.emoji}</span>
-        <b>{theme.name}</b>
-        <small>{n} musique{n > 1 ? 's' : ''}</small>
-      </button>
-      <button className="theme-endless" onClick={onEndless} title="Partie sans fin sur ce thème">∞</button>
-    </div>
   );
 }
 

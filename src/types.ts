@@ -151,6 +151,8 @@ export interface Filters {
   excludeCategories?: Category[];
   /** TimeBuzz : une musique sans année est écartée */
   needYear?: boolean;
+  /** Thèmes prêts à jouer : la musique doit avoir un de ces sous-genres exactement (écrits comme `normalize`) */
+  tags?: string[];
 }
 
 export interface BlindTest {
