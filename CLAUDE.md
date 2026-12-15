@@ -54,6 +54,17 @@ Propriétaire non-développeur → explications simples en français.
 - Avant d'ajouter une vague : chercher les doublons cachés (« Staying Alive » / « Stayin' Alive ») et unifier les titres dans les extraits.json.
 - Générateur : « k-pop », « j-rock » (lettre seule + mot) = un seul sous-genre.
 
+## Difficulté (14-15/12/2026, demande de Gabin : « des chiffres réels » + « les parties jouées influent »)
+- **Popularité réelle** : `py -3 tools/popularity.py` (`--missing` = refaire les échecs, `--force`/`--redo`) → `.tmp/work/popularity.json`.
+  Chansons = `rank` Deezer ; œuvres = vues Wikipédia FR sur 12 mois (sinon EN ÷ 5). 2211/2334 mesurées le 15/12.
+- build_bank (`difficulty_from_popularity`) : difficulté de départ = 60 % popularité (rang dans sa catégorie : quart du haut → 1,
+  quart du bas → 3) + 40 % note IA ; champ `popularity` 0-100. Thèmes secondaires d'une œuvre jamais rendus plus faciles que la note IA.
+  `difficulty` dans `corrections.json` reste prioritaire. Copie d'avant : `.tmp/work/bank-avant-popularite.json`.
+- **Apprentissage par les parties** (`src/difficulty.ts`, tests `difficulty.test.ts`) : taux de réussite par musique (écrit = trouvés/joueurs
+  en ligne ; buzzer = 1 si quelqu'un trouve ; non compté si passé sans réponse, < 8 s, manche flash ou mode test). La note de départ vaut
+  3 parties moyennes ; effet dès 2 parties ; ≥ 0,6 → 1, ≥ 0,3 → 2, sinon 3. Stockage : localStorage `buzzik.stats` + `stats.json` du bucket
+  (actions `stats-get`/`stats-add` de la fonction, max 200 parties par musique). BankPage affiche « au départ X, corrigée par vos parties ».
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).
