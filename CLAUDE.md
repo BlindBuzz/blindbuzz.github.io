@@ -69,6 +69,7 @@ Propriétaire non-développeur → explications simples en français.
   en ligne ; buzzer = 1 si quelqu'un trouve ; non compté si passé sans réponse, < 8 s, manche flash ou mode test). La note de départ vaut
   3 parties moyennes ; effet dès 2 parties ; ≥ 0,6 → 1, ≥ 0,3 → 2, sinon 3. Stockage : localStorage `buzzik.stats` + `stats.json` du bucket
   (actions `stats-get`/`stats-add` de la fonction, max 200 parties par musique). BankPage affiche « au départ X, corrigée par vos parties ».
+- La difficulté de la musique en cours (★ Facile vert / Moyen jaune / Difficile rouge) s'affiche dans l'étiquette `HintPill`, à chaque musique, grand écran et téléphones (`PubState.diff`, 15/12/2026).
 
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`

@@ -103,6 +103,8 @@ export interface PubState {
   encore?: PubEncore;
   /** étiquette de la musique en cours (intro / écoute / buzz) */
   hint?: PubHint;
+  /** difficulté de la musique en cours (intro, écoute, buzz), affichée à côté de l'étiquette */
+  diff?: Difficulty;
   /** joueurs bloqués pour cette musique (mauvaise réponse au buzzer) */
   blocked: string[];
   buzzer?: PubBuzzer;

@@ -528,6 +528,10 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .encore-btn small { opacity: .8; }
 .encore-ico { display: inline-block; animation: pop-in var(--dur-3) var(--ease-bounce) both; }
 .hint-dot { opacity: .55; }
+.hint-diff .stars { letter-spacing: 1px; }
+.hint-diff.d1 { color: #8ce99a; }
+.hint-diff.d2 { color: #ffd43b; }
+.hint-diff.d3 { color: #ff8787; }
 .hint-row { display: flex; justify-content: center; margin-bottom: 12px; }
 .phone .hint-pill { position: static; font-size: .9em; padding: 4px 12px; gap: 6px; font-weight: 700; box-shadow: none; background: rgba(0,0,0,.3); }
 .phone .special-badge { position: static; transform: none; display: inline-block; font-size: 1em; animation: pop-in var(--dur-3) var(--ease-spring) both; }

@@ -245,7 +245,7 @@ function Stage({ game }: { game: HostGame }) {
             ? <div className="encore-banner pop">🎶 On écoute jusqu'au bout !</div>
             : <div key={pub.encore.count} className="encore-count">🎶 {pub.encore.count}/{pub.encore.need}</div>
         )}
-        {pub.hint && <HintPill key={pub.idx} hint={pub.hint} />}
+        {(pub.hint || pub.diff) && <HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} />}
         {showSpecial && pub.special && <SpecialBadge kind={pub.special} />}
         {/* chaque phase est dans un bloc qui apparaît en fondu (~250 ms) ; écoute et buzz partagent le même bloc */}
         <div className="phase-view" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>

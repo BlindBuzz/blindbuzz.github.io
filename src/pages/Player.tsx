@@ -216,7 +216,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             <div className="mode-tip">{pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
-        {pub.hint && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} small /></div>}
+        {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} small /></div>}
         {pub.phase === 'intro' && (
           <div className="col center">
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>

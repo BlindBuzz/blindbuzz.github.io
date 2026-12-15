@@ -201,6 +201,7 @@ export class HostGame {
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
       encore: this.encorePub(),
       hint: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
+      diff: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? this.track()?.difficulty : undefined,
       blocked: s.blocked, buzzer: s.buzzer, found: s.found.map((f) => ({ pid: f.pid, pts: f.pts })), wrongs: s.wrongs,
       card: s.phase === 'reveal' ? this.card(this.track()) : undefined,
       rules: { pointsRight: st.pointsRight, pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
