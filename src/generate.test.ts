@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matches, parseRequest, pickTracks } from './generate';
+import { matches, parseRequest, pickTracks, workKey } from './generate';
 import type { Track } from './types';
 
 const T = (id: string, extra: Partial<Track>): Track => ({ id, title: id, category: 'film', difficulty: 2, audio: '', ...extra });
@@ -200,5 +200,20 @@ describe('sous-genres avec une lettre (k-pop)', () => {
   it('« 20 k-pop » ne prend pas toute la pop', () => {
     const r = parseRequest('20 k-pop', kb);
     expect(kb.filter((t) => matches(t, r.filters)).map((t) => t.id)).toEqual(['bts']);
+  });
+});
+
+describe('même œuvre sous deux titres', () => {
+  const f = (id: string, title: string, work?: string): Track => ({ id, title, work, category: 'film', difficulty: 2, audio: '' });
+  it('« Jeu d\'enfant » marqué comme « Chucky » = la même œuvre', () => {
+    expect(workKey(f('a', 'Jeu d\'enfant', 'Chucky'))).toBe(workKey(f('b', 'Chucky')));
+    const pick = pickTracks([f('a', 'Jeu d\'enfant', 'Chucky'), f('b', 'Chucky')], { categories: [], difficulties: [], keywords: [] }, 2);
+    expect(pick.tracks.length).toBe(1);
+  });
+  it('chiffres romains, « & » / « and », espaces', () => {
+    expect(workKey(f('a', 'Red Dead Redemption II'))).toBe(workKey(f('b', 'Red Dead Redemption 2')));
+    expect(workKey(f('a', 'Fast & Furious 7'))).toBe(workKey(f('b', 'Fast and Furious 7')));
+    expect(workKey(f('a', 'Baby Sitting'))).toBe(workKey(f('b', 'Babysitting')));
+    expect(workKey(f('a', 'Rocky'))).not.toBe(workKey(f('b', 'Rocky III')));
   });
 });

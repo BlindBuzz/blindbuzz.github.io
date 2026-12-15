@@ -10,6 +10,8 @@ export interface Track {
   id: string;
   /** L'œuvre à trouver : « Le Roi Lion », « Breaking Bad », « Super Mario Galaxy »… */
   title: string;
+  /** Même œuvre sous un autre titre (« Jeu d'enfant » = « Chucky ») : jamais les deux dans une partie. Écrit dans corrections.json. */
+  work?: string;
   /** Autres réponses acceptées en mode « réponse écrite » (titre original, surnom, abréviation…) */
   aliases?: string[];
   category: Category;

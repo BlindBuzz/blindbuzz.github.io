@@ -1,5 +1,5 @@
 import { pushPlayed } from './cloud';
-import { CATEGORIES, normalize } from './bank';
+import { CATEGORIES, normalize, unroman } from './bank';
 import type { Category, Difficulty, Filters, Track } from './types';
 
 /**
@@ -302,7 +302,8 @@ function spread(list: Track[]): Track[] {
 
 /** L'œuvre d'un extrait : le film / jeu / émission (titre), ou la chanson (titre + artiste principal) */
 export function workKey(t: Track): string {
-  const title = normalize(t.title);
+  // « Rocky II » = « Rocky 2 », « Fast & Furious » = « Fast and Furious », « Baby Sitting » = « Babysitting »
+  const title = unroman(normalize(t.work ?? t.title)).replace(/\band\b/g, 'et').replace(/ /g, '');
   return t.category === 'chanson' ? `${title}|${normalize((t.artist ?? '').split(/,| feat\.?| ft\.?| et | & | x /i)[0])}` : title;
 }
 

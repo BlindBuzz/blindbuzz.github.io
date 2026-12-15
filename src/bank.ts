@@ -153,7 +153,7 @@ export function normalize(s: string): string {
 
 /** chiffres romains <-> arabes (« Rocky II » = « Rocky 2 ») */
 const ROMAN: Record<string, string> = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
-const unroman = (s: string) => s.split(' ').map((w) => ROMAN[w] ?? w).join(' ');
+export const unroman = (s: string) => s.split(' ').map((w) => ROMAN[w] ?? w).join(' ');
 
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0;

@@ -58,6 +58,8 @@ Propriétaire non-développeur → explications simples en français.
   jamais retiré ni renommé (clé source `video@debut` normalisée). Après un build, vérifier « disparues = 0 » contre la copie d'avant.
 - Avant d'ajouter une vague : chercher les doublons cachés (« Staying Alive » / « Stayin' Alive ») et unifier les titres dans les extraits.json.
 - Générateur : « k-pop », « j-rock » (lettre seule + mot) = un seul sous-genre.
+- **Même œuvre sous deux titres** (« Jeu d'enfant » = « Chucky », Vaiana / Vaiana, la légende…) : champ `work` mis dans corrections.json
+  (`Track.work`) ; `workKey` compare aussi sans espaces, chiffres romains et « & »/« and ». 33 cas marqués le 15/12/2026.
 
 ## Difficulté (14-15/12/2026, demande de Gabin : « des chiffres réels » + « les parties jouées influent »)
 - **Popularité réelle** : `py -3 tools/popularity.py` (`--missing` = refaire les échecs, `--force`/`--redo`) → `.tmp/work/popularity.json`.
