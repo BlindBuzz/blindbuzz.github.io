@@ -28,7 +28,7 @@ export function JoinPage() {
   return (
     <div className="app phone">
       <div className="phone-join col">
-        <div className="logo big">Buzz<b>ik</b></div>
+        <div className="logo big">Blind<b>Buzz</b></div>
         <p className="muted center">Entre le code affiché sur le grand écran</p>
         <input className="input pin-input" inputMode="numeric" maxLength={6} placeholder="PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
         <button className="btn btn-primary btn-big" disabled={pin.length !== 6} onClick={() => go(`/j/${pin}`)}>Continuer</button>
@@ -72,7 +72,7 @@ function NameForm({ pin, onDone }: { pin: string; onDone: (m: Me) => void }) {
   return (
     <div className="app phone">
       <form className="phone-join col" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="logo big">Buzz<b>ik</b></div>
+        <div className="logo big">Blind<b>Buzz</b></div>
         <div className="muted center small">Partie {pin}</div>
         <button type="button" className="avatar-btn" onClick={() => setPick(!pick)}>{emoji}</button>
         {pick && (

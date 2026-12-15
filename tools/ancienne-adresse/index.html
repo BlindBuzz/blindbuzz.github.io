@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>BlindBuzz a déménagé</title>
+<style>body{background:#0d0b1a;color:#fff;font:18px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;text-align:center}a{color:#ffd43b}</style>
+</head>
+<body>
+<p>Buzzik s'appelle maintenant BlindBuzz.<br />Redirection vers <a id="l" href="https://blindbuzz.github.io/">blindbuzz.github.io</a>…</p>
+<script>
+// Ancienne adresse gab1point0.github.io/buzzik. On envoie vers la nouvelle en emportant, dans la partie « # » du lien
+// (jamais envoyée à un serveur), les données gardées par ce navigateur : code, blind tests, réglages, partie en cours.
+(function () {
+  var NEW = 'https://blindbuzz.github.io/';
+  var route = location.hash && location.hash.indexOf('#/') === 0 ? location.hash : '#/';
+  var target = NEW + route;
+  // téléphones des joueurs et télécommande : juste la même page à la nouvelle adresse
+  if (!/^#\/(j|r)\//.test(route)) {
+    var items = {}, n = 0;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('buzzik.') === 0) { items[k] = localStorage.getItem(k); n++; }
+      }
+    } catch (e) {}
+    if (n) target = NEW + '#import=' + encodeURIComponent(JSON.stringify({ route: route, items: items }));
+  }
+  document.getElementById('l').href = target;
+  location.replace(target);
+})();
+</script>
+</body>
+</html>

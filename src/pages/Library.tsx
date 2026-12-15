@@ -22,7 +22,7 @@ export function Nav({ active }: { active: 'tests' | 'bank' }) {
   const [settings, setSettings] = useState(false);
   return (
     <div className="toolbar">
-      <a className="logo" href="#/host">Buzz<b>ik</b></a>
+      <a className="logo" href="#/host">Blind<b>Buzz</b></a>
       <button className={`btn btn-ghost ${active === 'tests' ? 'active' : ''}`} onClick={() => go('/host')}>🎵 Mes blind tests</button>
       <button className={`btn btn-ghost ${active === 'bank' ? 'active' : ''}`} onClick={() => go('/banque')}>📚 Banque{bank ? ` (${bank.tracks.length})` : ''}</button>
       <span className="spacer" />
@@ -40,7 +40,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
       <label className="field">
         <span>Adresse pour les téléphones (QR code)</span>
         <input className="input" placeholder="automatique" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <small className="muted">Laisse vide : sur ce PC, le QR code donne l'adresse du PC sur le Wi-Fi. À remplir si le site est publié en ligne (ex. https://….github.io/buzzik/).</small>
+        <small className="muted">Laisse vide : sur ce PC, le QR code donne l'adresse du PC sur le Wi-Fi. À remplir si le site est publié en ligne (ex. https://blindbuzz.github.io/).</small>
       </label>
       <div className="row"><span className="spacer" /><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" onClick={() => { setPhoneUrlSetting(url.trim()); onClose(); }}>Enregistrer</button></div>
     </Modal>

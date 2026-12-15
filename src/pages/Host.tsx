@@ -228,7 +228,7 @@ function Stage({ game }: { game: HostGame }) {
       <div className="stage-bg" />
       {badK > 0 && badOn && <div key={badK} className="bad-flash" />}
       <header className="stage-top">
-        <div className="logo">Buzz<b>ik</b></div>
+        <div className="logo">Blind<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
         {inGame && <div className="stage-count">Musique <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>

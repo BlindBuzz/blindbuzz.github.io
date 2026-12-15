@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { applyStats, freshLinks, getCode, loadBank, setCode, type BankState } from '../bank';
 import { pullPlayed, pullStats } from '../cloud';
 
-/** Pages de l'animateur : on attend la banque ; sur le site en ligne, elle demande le code Buzzik la première fois. */
+/** Pages de l'animateur : on attend la banque ; sur le site en ligne, elle demande le code BlindBuzz la première fois. */
 export function BankGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<BankState | null>(null);
   const [code, setCodeInput] = useState('');
@@ -28,11 +28,11 @@ export function BankGate({ children }: { children: ReactNode }) {
   return (
     <Center>
       <div className="big-emoji" style={{ textAlign: 'center' }}>🔒</div>
-      <h2 className="center">Code Buzzik</h2>
+      <h2 className="center">Code BlindBuzz</h2>
       <p className="muted center">
         Les musiques sont dans un espace privé. Tape le code une fois sur cet ordinateur : il s'en souviendra.
       </p>
-      {state.locked === 'changed' && <p className="center" style={{ color: '#ffa94d' }}>Le code Buzzik a changé : tape le nouveau.</p>}
+      {state.locked === 'changed' && <p className="center" style={{ color: '#ffa94d' }}>Le code BlindBuzz a changé : tape le nouveau.</p>}
       {state.locked === 'bad' && <p className="center" style={{ color: '#ff6b6b' }}>Code refusé, vérifie l'orthographe.</p>}
       {state.locked === 'error' && <p className="center" style={{ color: '#ffa94d' }}>Impossible de joindre le serveur (connexion Internet ?).</p>}
       <form className="col" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void unlock(); }}>
