@@ -20,6 +20,12 @@ export interface Card {
   cover?: string;
 }
 
+/** Fiche de l'œuvre montrée pendant l'écoute en TimeBuzz : tout sauf l'année (et la difficulté) */
+export type ShownCard = Omit<Card, 'year' | 'difficulty'>;
+
+/** TimeBuzz : résultat d'un joueur à la révélation (année donnée, écart avec la vraie année, points) */
+export interface PubYearRes { pid: string; guess: number; gap: number; pts: number }
+
 export interface PubPlayer {
   pid: string;
   name: string;
@@ -105,6 +111,14 @@ export interface PubState {
   hint?: PubHint;
   /** difficulté de la musique en cours (intro, écoute, buzz), affichée à côté de l'étiquette */
   diff?: Difficulty;
+  /** 'annee' = TimeBuzz (on cherche l'année), absent = BlindBuzz */
+  target?: 'annee';
+  /** TimeBuzz : l'œuvre affichée dès le début (intro, écoute), sans l'année */
+  shown?: ShownCard;
+  /** TimeBuzz : joueurs qui ont déjà donné leur année (sans dire laquelle) */
+  answered?: string[];
+  /** TimeBuzz : résultats de chacun à la révélation, du plus proche au plus loin */
+  yearRes?: PubYearRes[];
   /** joueurs bloqués pour cette musique (mauvaise réponse au buzzer) */
   blocked: string[];
   buzzer?: PubBuzzer;
@@ -152,7 +166,7 @@ export type Msg =
   | { t: 'rejoin'; to: string; as: string }
   | { t: 'kick'; to: string }
   /** réponse privée pour la télécommande (« to » = identifiant de la télécommande) */
-  | { t: 'remote-info'; to: string; title: string; song?: string; artist?: string; trackId?: string };
+  | { t: 'remote-info'; to: string; title: string; song?: string; artist?: string; year?: number; trackId?: string };
 
 /** Les 6 réactions permises */
 export const REACTIONS = ['😂', '🔥', '😱', '👏', '🤯', '💀'];

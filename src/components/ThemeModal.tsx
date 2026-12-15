@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useBank } from '../bank';
+import { matches } from '../generate';
 import type { HostGame } from '../game/engine';
 import { MIN_THEME_TRACKS, THEMES, themeCount } from '../themes';
 import { EMPTY_FILTERS } from '../storage';
-import type { Filters } from '../types';
+import { isTime, type Filters } from '../types';
 import { Modal } from './common';
 import { cssVars, tilt } from './fx';
 
@@ -16,14 +17,18 @@ interface Card { id: string; name: string; emoji: string; colors: [string, strin
 export function ThemeModal({ game, onClose }: { game: HostGame; onClose: () => void }) {
   const { bank } = useBank();
   const tracks = bank?.tracks ?? [];
+  const yr = isTime(game.settings); // TimeBuzz : seulement les musiques qui ont une année
   const [count, setCount] = useState(() => {
     const n = game.test.infinite ? 0 : game.test.gen?.count ?? game.state.trackIds.length;
     return COUNTS.includes(n) ? n : 20;
   });
   const cards = useMemo<Card[]>(() => [
-    { id: 'tout', name: 'Tout mélangé', emoji: '🎲', colors: ['#868e96', '#343a40'] as [string, string], filters: EMPTY_FILTERS, n: tracks.length },
-    ...THEMES.map((t) => ({ id: t.id, name: t.name, emoji: t.emoji, colors: t.colors, filters: t.filters, n: themeCount(t, tracks) })).filter((c) => c.n >= MIN_THEME_TRACKS),
-  ], [tracks]);
+    { id: 'tout', name: 'Tout mélangé', emoji: '🎲', colors: ['#868e96', '#343a40'] as [string, string], filters: yr ? { ...EMPTY_FILTERS, needYear: true } : EMPTY_FILTERS, n: yr ? tracks.filter((t) => matches(t, { ...EMPTY_FILTERS, needYear: true })).length : tracks.length },
+    ...THEMES.map((t) => {
+      const filters = yr ? { ...t.filters, needYear: true } : t.filters;
+      return { id: t.id, name: t.name, emoji: t.emoji, colors: t.colors, filters, n: themeCount({ ...t, filters }, tracks) };
+    }).filter((c) => c.n >= MIN_THEME_TRACKS),
+  ], [tracks, yr]);
 
   const choose = (c: Card) => {
     const base = { ...game.test, name: c.name, prompt: undefined };

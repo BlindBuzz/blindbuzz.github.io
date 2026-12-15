@@ -123,6 +123,26 @@ describe('jamais deux fois la même œuvre', () => {
   });
 });
 
+describe('needYear (TimeBuzz)', () => {
+  const yb: Track[] = [T('avec1', { year: 1994 }), T('avec2', { title: 'avec2', year: 2001 }), T('sans', { title: 'sans' })];
+  const f = { categories: [], difficulties: [], keywords: [] };
+  it('matches écarte une musique sans année seulement avec needYear', () => {
+    expect(matches(yb[2], f)).toBe(true);
+    expect(matches(yb[2], { ...f, needYear: true })).toBe(false);
+    expect(matches(yb[0], { ...f, needYear: true })).toBe(true);
+  });
+  it('needYear aussi avec une demande en groupes', () => {
+    expect(matches(yb[2], { ...f, groups: [['sans']], needYear: true })).toBe(false);
+  });
+  it('pickTracks ne tire jamais une musique sans année', () => {
+    for (let i = 0; i < 10; i++) {
+      const got = pickTracks(yb, { ...f, needYear: true }, 3).tracks.map((t) => t.id);
+      expect(got).not.toContain('sans');
+      expect(got).toHaveLength(2);
+    }
+  });
+});
+
 describe('sous-genres avec une lettre (k-pop)', () => {
   const kb: Track[] = [
     T('bts', { category: 'chanson', artist: 'BTS', tags: ['k-pop', 'pop', 'coréen'] }),

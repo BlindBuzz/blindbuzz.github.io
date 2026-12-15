@@ -213,7 +213,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
                 ))}
               </div>
             )}
-            <div className="mode-tip">{pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
+            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
         {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} small /></div>}
@@ -222,6 +222,9 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
             {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">Prépare-toi…</p>}
           </div>
+        )}
+        {pub.target === 'annee' && pub.shown && (pub.phase === 'listen' || pub.phase === 'buzz') && (
+          <div className="shown-row"><CardView card={pub.shown} compact /></div>
         )}
         {pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal') && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
           <div className="special-row"><SpecialBadge kind={pub.special} /></div>
@@ -233,7 +236,15 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             onPeek={() => send({ t: 'peek', pid: me.pid })}
             onJudge={(ok, plus) => send({ t: 'judge', pid: me.pid, ok, plus })} />
         )}
-        {pub.mode === 'ecrit' && pub.phase === 'listen' && (
+        {pub.target === 'annee' && pub.phase === 'listen' && (
+          <YearPad pub={pub} offset={offset} attempts={attempts}
+            onGuess={(text) => {
+              const gid = Date.now();
+              setAttempts((a) => [...a, { gid, text }]);
+              send({ t: 'guess', pid: me.pid, text, gid });
+            }} me={me.pid} />
+        )}
+        {pub.mode === 'ecrit' && pub.target !== 'annee' && pub.phase === 'listen' && (
           <TypePad pub={pub} offset={offset} found={myFound} attempts={attempts}
             onGuess={(text) => {
               const gid = Date.now();
@@ -244,8 +255,10 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
         {pub.phase === 'reveal' && pub.card && (
           <div className="col center">
             {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', '🎶']} />}
+            {pub.target === 'annee' ? <YearMine pub={pub} me={me.pid} /> : (
             <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pts` : pub.blocked.includes(me.pid) ? '❌ Raté' : '😶 Pas trouvé'}</div>
-            <CardView card={pub.card} />
+            )}
+            <CardView card={pub.card} yearBig={pub.target === 'annee'} />
             {pub.encore && (
               pub.encore.on
                 ? <div className="encore-banner small pop">🎶 On écoute jusqu'au bout !</div>
@@ -361,6 +374,55 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
         </button>
       </div>
       <p className="muted">{paused ? 'Pause…' : waiting ? '…' : 'Appuie dès que tu sais !'}</p>
+    </div>
+  );
+}
+
+// ---------- TimeBuzz : une seule année par joueur ----------
+function YearPad({ pub, offset, attempts, onGuess, me }: { pub: PubState; offset: number; attempts: Attempt[]; onGuess: (t: string) => void; me: string }) {
+  const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const now = useNow(150) + offset;
+  const left = pub.pausedLeft ?? Math.max(0, pub.deadline - now);
+  const saved = attempts.find((a) => a.v === 'ok' || a.v === 'deja');
+  const done = !!saved || !!pub.answered?.includes(me);
+  const last = attempts[attempts.length - 1];
+  useEffect(() => { if (!done) input.current?.focus(); }, [done]);
+  if (done) {
+    const year = attempts.find((a) => a.v === 'ok')?.text;
+    return (
+      <div className="col center year-wait">
+        <div className="year-saved fx-good">✅ Réponse enregistrée{year ? ` : ${year}` : ''}</div>
+        <p className="muted">Tu ne peux plus la changer. Attends les autres…</p>
+        <Ring left={left} total={pub.dur} size={100} />
+      </div>
+    );
+  }
+  return (
+    <div className="col type-pad">
+      <div className="row">
+        <Ring left={left} total={pub.dur} size={64} />
+        <div className="grow muted small">En quelle année est sortie cette œuvre ? Une seule réponse !</div>
+      </div>
+      <form className="type-form" onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { onGuess(t); setText(''); } }}>
+        <input ref={input} className={`input type-input ${last?.v === 'non' ? 'fx-bad' : ''}`} key={last?.gid} value={text} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
+          placeholder="L'année… (ex. 1994)" inputMode="numeric" pattern="[0-9]*" autoComplete="off" enterKeyHint="send" maxLength={4} />
+        <button className="btn btn-primary btn-big" disabled={text.trim().length !== 4 || pub.pausedLeft !== undefined}>Envoyer</button>
+      </form>
+      {last?.v === 'non' && <small className="muted center">Il faut une année à 4 chiffres (ex. 1994).</small>}
+      {last?.v === 'trop-tard' && <small className="muted center">Trop tard</small>}
+    </div>
+  );
+}
+
+/** TimeBuzz, à la révélation : ma réponse, l'écart et mes points */
+function YearMine({ pub, me }: { pub: PubState; me: string }) {
+  const r = pub.yearRes?.find((x) => x.pid === me);
+  if (!r) return <div className="my-result bad pop">😶 Pas de réponse</div>;
+  return (
+    <div className="year-mine">
+      <div className={`my-result ${r.pts > 0 ? 'good fx-good' : 'bad fx-bad'}`}>{r.pts > 0 ? `✅ +${r.pts} pts` : '❌ Trop loin'}</div>
+      <div>Ta réponse : <b>{r.guess}</b> · {r.gap === 0 ? '🎯 pile !' : `à ${r.gap} an${r.gap > 1 ? 's' : ''}`}</div>
     </div>
   );
 }

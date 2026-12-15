@@ -68,8 +68,13 @@ export type TypedScoring =
   | 'premier'    // seul le premier marque (`maxPoints`)
   | 'fixe';      // tous ceux qui trouvent marquent `maxPoints`
 
+/** Ce qu'on cherche : le titre de l'œuvre (BlindBuzz) ou l'année de sortie (TimeBuzz) */
+export type GameTarget = 'titre' | 'annee';
+
 export interface GameSettings {
   mode: GameMode;
+  /** Le jeu : BlindBuzz (absent ou 'titre') ou TimeBuzz ('annee') */
+  target?: GameTarget;
   /** Durée d'écoute avant la révélation (s). Le chrono s'arrête pendant qu'un joueur répond au buzzer. */
   listenTime: number;
   /** Durée d'affichage de la fiche (la musique continue) */
@@ -118,6 +123,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   gages: true,
 };
 
+/** TimeBuzz : on cherche l'année de sortie (l'œuvre est affichée dès le début) */
+export const isTime = (s?: Pick<GameSettings, 'target'> | null): boolean => s?.target === 'annee';
+
 /** Durée d'écoute conseillée quand on change de mode */
 export const MODE_LISTEN: Record<GameMode, number> = { buzzer: 12, ecrit: 20 };
 
@@ -136,6 +144,8 @@ export interface Filters {
   exclude?: string[];
   /** « tout sauf les jeux vidéo » */
   excludeCategories?: Category[];
+  /** TimeBuzz : une musique sans année est écartée */
+  needYear?: boolean;
 }
 
 export interface BlindTest {

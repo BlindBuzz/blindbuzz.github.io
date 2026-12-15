@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { filtersFor, setApp, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
 import { MIN_THEME_TRACKS, THEMES, themeCount, type Theme } from '../themes';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
@@ -7,7 +8,7 @@ import { TrackRow, usePreviewId } from '../components/TrackBits';
 import { describe, parseRequest, pickTracks, type Request } from '../generate';
 import { deleteTest, EMPTY_FILTERS, exportTests, importTests, lastSettings, listTests, newTest, saveTest, setTempShared } from '../storage';
 import { getSoiree, resetSoiree } from '../soiree';
-import { MODE_LISTEN, type BlindTest, type Filters, type GameMode, type Track } from '../types';
+import { isTime, MODE_LISTEN, type BlindTest, type Filters, type GameMode, type Track } from '../types';
 
 const EXAMPLES = [
   'Films et séries difficile',
@@ -20,9 +21,14 @@ const EXAMPLES = [
 export function Nav({ active }: { active: 'tests' | 'bank' }) {
   const { bank } = useBank();
   const [settings, setSettings] = useState(false);
+  const app = useApp();
   return (
     <div className="toolbar">
-      <a className="logo" href="#/host">Blind<b>Buzz</b></a>
+      <a className="logo" href="#/host">{app === 'time' ? 'Time' : 'Blind'}<b>Buzz</b></a>
+      <button className="btn btn-sm app-switch" onClick={() => setApp(app === 'time' ? 'blind' : 'time')}
+        title={app === 'time' ? 'Passer à BlindBuzz : on cherche le titre de la musique' : "Passer à TimeBuzz : on cherche l'année de sortie"}>
+        {app === 'time' ? '🎵 BlindBuzz' : '⏱️ TimeBuzz'} ⇄
+      </button>
       <button className={`btn btn-ghost ${active === 'tests' ? 'active' : ''}`} onClick={() => go('/host')}>🎵 Mes blind tests</button>
       <button className={`btn btn-ghost ${active === 'bank' ? 'active' : ''}`} onClick={() => go('/banque')}>📚 Banque{bank ? ` (${bank.tracks.length})` : ''}</button>
       <span className="spacer" />
@@ -49,7 +55,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
 
 export function LibraryPage() {
   const { bank, byId } = useBank();
-  const [tests, setTests] = useState(listTests);
+  const [all, setTests] = useState(listTests);
+  const app = useApp();
+  // « Mes blind tests » : seulement ceux du jeu courant (réglage absent = BlindBuzz)
+  const tests = all.filter((t) => isTime(t.settings) === (app === 'time'));
   const refresh = () => setTests(listTests());
   const file = useRef<HTMLInputElement>(null);
 
@@ -57,6 +66,12 @@ export function LibraryPage() {
     <div className="app lib">
       <Nav active="tests" />
       <div className="page col">
+        {app === 'time' && (
+          <div className="card time-banner glass">
+            <h1>⏱️ Time<b>Buzz</b></h1>
+            <p>Ici, <b>l'œuvre est affichée dès le début</b> : il faut trouver <b>l'année de sortie</b> ! Chacun tape une seule année sur son téléphone : plus on est proche, plus on marque.</p>
+          </div>
+        )}
         <QuickStart tracks={bank?.tracks ?? []} />
         <SoireeCard />
         <Generator tracks={bank?.tracks ?? []} />
@@ -65,7 +80,7 @@ export function LibraryPage() {
           <h2 className="grow">Mes blind tests</h2>
           <button className="btn" onClick={() => file.current?.click()}>📥 Importer</button>
           {tests.length > 0 && <button className="btn" onClick={() => exportTests(tests)}>📤 Tout exporter</button>}
-          <button className="btn btn-primary" onClick={() => { const t = newTest({ settings: lastSettings() }); saveTest(t); go(`/edit/${t.id}`); }}>＋ Nouveau</button>
+          <button className="btn btn-primary" onClick={() => { const t = newTest({ settings: settingsFor(lastSettings()) }); saveTest(t); go(`/edit/${t.id}`); }}>＋ Nouveau</button>
           <input ref={file} type="file" accept=".json" hidden onChange={async (e) => {
             const f = e.target.files?.[0];
             if (f) { try { const n = await importTests(f); alert(`${n} blind test${n > 1 ? 's' : ''} importé${n > 1 ? 's' : ''}.`); } catch { alert('Fichier illisible.'); } refresh(); }
@@ -81,7 +96,7 @@ export function LibraryPage() {
               <div key={t.id} className="test-card card stagger-up" style={cssVars({ '--i': Math.min(ti, 12) })}>
                 <div className="tc-cats">{cats.slice(0, 5).map((c) => <span key={c}>{CATEGORIES[c].emoji}</span>)}{t.infinite && <span>∞</span>}</div>
                 <h3>{t.name}</h3>
-                <div className="muted small">{t.infinite ? `Sans fin · ${describe(t.infinite, 0)}` : `${n} musique${n > 1 ? 's' : ''}`} · {t.settings.mode === 'buzzer' ? '🔴 Buzzer' : '⌨️ Écrit'}</div>
+                <div className="muted small">{t.infinite ? `Sans fin · ${describe(t.infinite, 0)}` : `${n} musique${n > 1 ? 's' : ''}`} · {isTime(t.settings) ? '⏱️ Année' : t.settings.mode === 'buzzer' ? '🔴 Buzzer' : '⌨️ Écrit'}</div>
                 <div className="row">
                   <button className="btn btn-primary" disabled={!n && !t.infinite} onClick={() => go(`/run/${t.id}`)}>▶ Jouer</button>
                   <button className="btn" onClick={() => go(`/edit/${t.id}`)}>✏️ Modifier</button>
@@ -105,6 +120,8 @@ const KEY_MODE = 'buzzik.express.mode';
 const KEY_HIDE = 'buzzik.gen.hide';
 
 function QuickStart({ tracks }: { tracks: Track[] }) {
+  const app = useApp();
+  const time = app === 'time';
   const [count, setCount] = useState<number>(() => {
     const n = Number(localStorage.getItem(KEY_COUNT));
     return EXPRESS_COUNTS.includes(n) ? n : 20;
@@ -114,15 +131,16 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
   const pickMode = (m: GameMode) => { setMode(m); localStorage.setItem(KEY_MODE, m); };
 
   const themes = useMemo(
-    () => THEMES.map((t) => ({ theme: t, n: themeCount(t, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
-    [tracks],
+    () => THEMES.map((t) => ({ theme: t, n: themeCount({ ...t, filters: filtersFor(t.filters, app) }, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
+    [tracks, app],
   );
 
   const settings = () => {
     const s = lastSettings();
-    return s.mode === mode ? s : { ...s, mode, listenTime: MODE_LISTEN[mode] };
+    return settingsFor(s.mode === mode ? s : { ...s, mode, listenTime: MODE_LISTEN[mode] }, app);
   };
-  const launch = (name: string, filters: Filters, n: number, infinite = false) => {
+  const launch = (name: string, base: Filters, n: number, infinite = false) => {
+    const filters = filtersFor(base, app);
     const t = infinite
       ? newTest({ name, infinite: filters, settings: settings() })
       : newTest({ name, trackIds: pickTracks(tracks, filters, n).tracks.map((x) => x.id), gen: { filters, count: n }, settings: settings() });
@@ -138,16 +156,20 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
     <>
       <div className="card express glass">
         <button className="btn btn-primary btn-huge express-go" disabled={!tracks.length} onClick={express}>
-          ⚡ Partie express <small>{count} musiques, on y va !</small>
+          ⚡ Partie express <small>{time ? `${count} musiques : trouve l'année !` : `${count} musiques, on y va !`}</small>
         </button>
         <div className="express-opts">
           <div className="seg" role="group" aria-label="Nombre de musiques">
             {EXPRESS_COUNTS.map((n) => <button key={n} className={`seg-btn ${count === n ? 'on' : ''}`} onClick={() => pickCount(n)}>{n}</button>)}
           </div>
-          <div className="seg" role="group" aria-label="Mode de jeu">
-            <button className={`seg-btn ${mode === 'buzzer' ? 'on' : ''}`} onClick={() => pickMode('buzzer')}>🔴 Buzzer</button>
-            <button className={`seg-btn ${mode === 'ecrit' ? 'on' : ''}`} onClick={() => pickMode('ecrit')}>⌨️ Écrit</button>
-          </div>
+          {time
+            ? <span className="muted small">⏱️ Chacun tape l'année sur son téléphone</span>
+            : (
+              <div className="seg" role="group" aria-label="Mode de jeu">
+                <button className={`seg-btn ${mode === 'buzzer' ? 'on' : ''}`} onClick={() => pickMode('buzzer')}>🔴 Buzzer</button>
+                <button className={`seg-btn ${mode === 'ecrit' ? 'on' : ''}`} onClick={() => pickMode('ecrit')}>⌨️ Écrit</button>
+              </div>
+            )}
         </div>
       </div>
 
@@ -205,6 +227,7 @@ function SoireeCard() {
 
 // ---------- générateur à la demande ----------
 function Generator({ tracks }: { tracks: Track[] }) {
+  const app = useApp();
   const [text, setText] = useState('');
   const [res, setRes] = useState<{ req: Request; tracks: Track[]; warning?: string } | null>(null);
   const playing = usePreviewId();
@@ -214,7 +237,8 @@ function Generator({ tracks }: { tracks: Track[] }) {
 
   const run = (t = text) => {
     if (!t.trim()) return;
-    const req = parseRequest(t, tracks);
+    const parsed = parseRequest(t, tracks);
+    const req = { ...parsed, filters: filtersFor(parsed.filters, app) };
     const pick = pickTracks(tracks, req.filters, req.infinite ? 10 : req.count);
     setRes({ req, tracks: pick.tracks, warning: pick.warning });
   };
@@ -227,13 +251,13 @@ function Generator({ tracks }: { tracks: Track[] }) {
       infinite: res!.req.infinite ? res!.req.filters : undefined,
       gen: res!.req.infinite ? undefined : { filters: res!.req.filters, count: res!.req.count },
       prompt: text.trim(),
-      settings: lastSettings(),
+      settings: settingsFor(lastSettings(), app),
     });
   };
 
   return (
     <div className="card generator glass">
-      <h2>✨ Générer un blind test</h2>
+      <h2>✨ Générer un blind test{app === 'time' ? ' (TimeBuzz : on cherche l\'année)' : ''}</h2>
       <form className="gen-form" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <input className="input input-big" placeholder="Ex. : « Je veux un blind test films et séries difficile »" value={text} onChange={(e) => setText(e.target.value)} />
         <button className="btn btn-primary btn-big" disabled={!text.trim() || !tracks.length}>Générer</button>
@@ -241,7 +265,7 @@ function Generator({ tracks }: { tracks: Track[] }) {
       <div className="chips">
         {EXAMPLES.map((ex) => <button key={ex} className="chip-btn" onClick={() => { setText(ex); run(ex); }}>{ex}</button>)}
         <button className="chip-btn" onClick={() => {
-          const t = newTest({ name: 'Partie sans fin (tout)', infinite: { ...EMPTY_FILTERS }, settings: lastSettings() });
+          const t = newTest({ name: 'Partie sans fin (tout)', infinite: filtersFor({ ...EMPTY_FILTERS }, app), settings: settingsFor(lastSettings(), app) });
           setTempShared(t);
           go(`/run/${t.id}`);
         }}>🎲 Partie sans fin, tout mélangé</button>

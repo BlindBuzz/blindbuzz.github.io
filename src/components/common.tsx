@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { CATEGORIES, DIFFICULTIES } from '../bank';
 import type { Card } from '../net/protocol';
+import type { Difficulty } from '../types';
 import { PALETTE, Typewriter, useCountUp, useParticleBudget } from './fx';
 
 // ---------- Routage par « # » (compatible GitHub Pages) ----------
@@ -99,7 +100,8 @@ export function QR({ text, size = 200 }: { text: string; size?: number }) {
 }
 
 // ---------- Fiche d'une œuvre ----------
-export function CardView({ card, big }: { card: Card; big?: boolean }) {
+/** Fiche d'une œuvre. Sans `year` ni `difficulty` (TimeBuzz pendant l'écoute), ils ne sont simplement pas affichés. */
+export function CardView({ card, big, yearBig, compact }: { card: Omit<Card, 'difficulty'> & { difficulty?: Difficulty }; big?: boolean; yearBig?: boolean; compact?: boolean }) {
   const cat = CATEGORIES[card.category] ?? CATEGORIES.autre;
   const [imgOk, setImgOk] = useState(true);
   const face = card.cover && imgOk
@@ -108,7 +110,7 @@ export function CardView({ card, big }: { card: Card; big?: boolean }) {
         <img className="cover-img" src={card.cover} alt="" onError={() => setImgOk(false)} /></>
     : <div className="work-cover-ph">{cat.emoji}</div>;
   return (
-    <div className={`work-card ${big ? 'big' : ''}`} style={{ ['--cat' as string]: cat.color }}>
+    <div className={`work-card ${big ? 'big' : ''} ${compact ? 'compact' : ''}`} style={{ ['--cat' as string]: cat.color }}>
       <div className="work-cover">
         {big ? (
           // la jaquette se retourne comme une carte : dos « ? » puis face
@@ -121,10 +123,10 @@ export function CardView({ card, big }: { card: Card; big?: boolean }) {
       <div className="work-info">
         <div className="row">
           <span className="cat-badge">{cat.emoji} {cat.label}</span>
-          <span className="stars" title={DIFFICULTIES[card.difficulty]?.label}>{DIFFICULTIES[card.difficulty]?.stars}</span>
+          {card.difficulty && <span className="stars" title={DIFFICULTIES[card.difficulty]?.label}>{DIFFICULTIES[card.difficulty]?.stars}</span>}
         </div>
         <h2 className="work-title">{big ? <Typewriter text={card.title} delay={750} /> : card.title}</h2>
-        {card.year && <div className="work-year">{card.year}</div>}
+        {card.year && <div className={`work-year ${yearBig ? 'year-huge' : ''}`}>{card.year}</div>}
         {(card.song || card.artist) && (
           <div className="work-song">♪ {card.song}{card.song && card.artist ? ' — ' : ''}{card.artist}</div>
         )}

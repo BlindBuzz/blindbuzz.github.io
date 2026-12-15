@@ -3,13 +3,13 @@ import { pushResult, reportTrack } from '../cloud';
 import { roundRate } from '../difficulty';
 import { pickGage } from '../gages';
 import { markPlayed, matches, pickTracks, shuffle } from '../generate';
-import type { Card, Msg, PubEncore, Phase, PubGage, PubState, PubWrong, RemoteCmd, SpecialKind, Verdict } from '../net/protocol';
+import type { Card, Msg, PubEncore, Phase, PubGage, PubState, PubWrong, PubYearRes, RemoteCmd, ShownCard, SpecialKind, Verdict } from '../net/protocol';
 import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
-import { DEFAULT_SETTINGS, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
-import { artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, TEAMS, FLASH_MS, type GameMix } from './rules';
+import { DEFAULT_SETTINGS, isTime, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
+import { artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -79,6 +79,10 @@ interface GameS {
   encore?: string[];
   /** la fiche reste jusqu'à la fin de l'extrait (majorité atteinte) */
   encoreOn?: boolean;
+  /** TimeBuzz : l'année donnée par chaque joueur sur cette musique (une seule réponse chacun) */
+  guesses?: { pid: string; year: number; ms: number }[];
+  /** TimeBuzz : résultats calculés à la révélation, du plus proche au plus loin */
+  yearRes?: PubYearRes[];
   trophies?: Trophy[];
   gage?: PubGage;
   /** la partie a déjà été ajoutée au classement de la soirée */
@@ -123,6 +127,8 @@ export class HostGame {
     opts: { pin: string; local: boolean; trackIds: string[]; restore?: GameS },
   ) {
     this.cfg = { ...DEFAULT_SETTINGS, ...test.settings };
+    // TimeBuzz : réponse écrite uniquement (une seule année par joueur), jamais de buzzer
+    if (isTime(this.cfg)) this.cfg.mode = 'ecrit';
     this.s = opts.restore ?? {
       pin: opts.pin, local: opts.local, phase: 'lobby', idx: 0, trackIds: opts.trackIds, players: [],
       deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0, remoteKey: newKey(),
@@ -172,6 +178,12 @@ export class HostGame {
     return { title: t.title, category: t.category, difficulty: t.difficulty, year: t.year, song: t.song, artist: t.artist, cover: t.cover ? bankUrl(t.cover) : undefined };
   }
 
+  /** TimeBuzz : la fiche de l'œuvre sans l'année ni la difficulté */
+  private shown(t?: Track): ShownCard | undefined {
+    if (!t) return undefined;
+    return { title: t.title, category: t.category, song: t.song, artist: t.artist, cover: t.cover ? bankUrl(t.cover) : undefined };
+  }
+
   private ranked() {
     const now = Date.now();
     const sorted = [...this.s.players].sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
@@ -194,6 +206,8 @@ export class HostGame {
   pub(): PubState {
     const s = this.s;
     const st = this.settings;
+    const yr = isTime(st);
+    const inRound = s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz';
     return {
       pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx,
       total: this.test.infinite ? 0 : s.trackIds.length,
@@ -201,7 +215,11 @@ export class HostGame {
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
       encore: this.encorePub(),
       hint: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
-      diff: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? this.track()?.difficulty : undefined,
+      diff: !yr && inRound ? this.track()?.difficulty : undefined,
+      target: yr ? 'annee' : undefined,
+      shown: yr && inRound ? this.shown(this.track()) : undefined,
+      answered: yr && (s.phase === 'listen' || s.phase === 'reveal') ? (s.guesses ?? []).map((g) => g.pid) : undefined,
+      yearRes: yr && s.phase === 'reveal' ? s.yearRes : undefined,
       blocked: s.blocked, buzzer: s.buzzer, found: s.found.map((f) => ({ pid: f.pid, pts: f.pts })), wrongs: s.wrongs,
       card: s.phase === 'reveal' ? this.card(this.track()) : undefined,
       rules: { pointsRight: st.pointsRight, pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
@@ -277,6 +295,8 @@ export class HostGame {
   }
 
   start() {
+    // TimeBuzz : une musique sans année est sautée (retirée de la liste)
+    if (isTime(this.cfg)) this.s.trackIds = this.s.trackIds.filter((id) => !!this.byId.get(id)?.year);
     if (!this.s.trackIds.length) this.refill();
     if (!this.s.trackIds.length) return;
     this.s.idx = 0;
@@ -298,11 +318,13 @@ export class HostGame {
     s.bonused = [];
     s.encore = [];
     s.encoreOn = false;
+    s.guesses = [];
+    s.yearRes = undefined;
     s.roundId++;
     this.lastGuess.clear();
     s.special = pickSpecial({
       idx: s.idx, total: this.test.infinite ? 0 : s.trackIds.length, prevSpecial: !!s.special,
-      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple,
+      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg),
     });
     this.setPhase('intro', INTRO_MS + (s.special ? SPECIAL_INTRO_MS : 0));
     this.pushRemoteInfo();
@@ -332,6 +354,7 @@ export class HostGame {
   private reveal(skipped = false) {
     this.s.buzzer = undefined;
     const t = this.track();
+    if (t && isTime(this.cfg) && t.year) this.scoreYears(t.year, t.difficulty);
     if (t) {
       this.s.history.push({
         trackId: t.id, category: t.category, found: [...this.s.found],
@@ -340,7 +363,7 @@ export class HostGame {
       });
       markPlayed([t.id]);
       // la difficulté apprend des vraies parties (pas du mode test)
-      const rate = roundRate({
+      const rate = isTime(this.cfg) ? null : roundRate({
         mode: this.settings.mode, players: this.s.players.filter((p) => Date.now() - p.lastSeen < ONLINE_MS).length,
         found: this.s.found.length, listenedMs: this.elapsedMs(), flash: this.s.special === 'flash', skipped,
       });
@@ -350,13 +373,30 @@ export class HostGame {
     this.setPhase('reveal', this.settings.revealTime * 1000);
   }
 
+  /** TimeBuzz : points de chacun selon l'écart avec la vraie année (calculés à la révélation) */
+  private scoreYears(year: number, difficulty: Track['difficulty']) {
+    const s = this.s;
+    const res = (s.guesses ?? [])
+      .filter((g) => s.players.some((p) => p.pid === g.pid))
+      .map((g) => ({ pid: g.pid, guess: g.year, gap: Math.abs(g.year - year), pts: scaled(yearPoints(g.year, year, difficulty, this.settings.maxPoints), s.special), ms: g.ms }))
+      .sort((a, b) => a.gap - b.gap || a.ms - b.ms);
+    for (const r of res) {
+      const p = s.players.find((x) => x.pid === r.pid);
+      if (p && r.pts > 0) p.score += r.pts;
+    }
+    // « a trouvé » = a marqué des points (trophées, statistiques de fin)
+    s.found = res.filter((r) => r.pts > 0).map((r) => ({ pid: r.pid, pts: r.pts, ms: r.ms }));
+    s.yearRes = res.map(({ pid, guess, gap, pts }) => ({ pid, guess, gap, pts }));
+  }
+
   /** Partie infinie : on ajoute des extraits tirés au sort selon les critères */
   private refill() {
     const f = this.test.infinite;
     if (!f) return;
     const used = new Set(this.s.trackIds);
-    let more = pickTracks(this.bank, f, 10, used).tracks;
-    if (!more.length) more = pickTracks(this.bank, f, 10, new Set(this.s.trackIds.slice(-5))).tracks; // tout a été joué : on recommence
+    const ff = isTime(this.cfg) ? { ...f, needYear: true } : f;
+    let more = pickTracks(this.bank, ff, 10, used).tracks;
+    if (!more.length) more = pickTracks(this.bank, ff, 10, new Set(this.s.trackIds.slice(-5))).tracks; // tout a été joué : on recommence
     this.s.trackIds.push(...more.map((t) => t.id));
   }
 
@@ -484,7 +524,8 @@ export class HostGame {
   /** Tire `count` extraits selon les critères, en évitant ceux de la partie qui vient d'être jouée (si la banque le permet) */
   pickFresh(filters: Filters, count: number): string[] {
     const played = new Set(this.s.history.map((h) => h.trackId));
-    return drawIds((ex) => pickTracks(this.bank, filters, count, ex).tracks.map((t) => t.id), count, played);
+    const fl = isTime(this.cfg) ? { ...filters, needYear: true } : filters;
+    return drawIds((ex) => pickTracks(this.bank, fl, count, ex).tracks.map((t) => t.id), count, played);
   }
 
   private computeMix(): GameMix {
@@ -515,7 +556,7 @@ export class HostGame {
     this.s.trackIds = replayIds({
       trackIds: this.s.trackIds, infinite: !!this.test.infinite, gen: this.test.gen,
       played: this.s.history.map((h) => h.trackId),
-      pick: (f, n, ex) => pickTracks(this.bank, f, n, ex).tracks.map((t) => t.id),
+      pick: (f, n, ex) => pickTracks(this.bank, isTime(this.cfg) ? { ...f, needYear: true } : f, n, ex).tracks.map((t) => t.id),
       shuffle,
     });
     this.resetToLobby();
@@ -603,12 +644,32 @@ export class HostGame {
     }
   }
 
+  /** TimeBuzz : une seule année par joueur, rien n'est révélé avant la révélation (le verdict n'est qu'un accusé) */
+  private onYearGuess(pid: string, text: string, reply: (v: Verdict, pts?: number) => void) {
+    const s = this.s;
+    if (s.phase !== 'listen' || s.pausedLeft !== undefined) return reply('trop-tard');
+    if ((s.guesses ??= []).some((g) => g.pid === pid)) return reply('deja');
+    const now = Date.now();
+    if (now - (this.lastGuess.get(pid) ?? 0) < GUESS_COOLDOWN) return;
+    this.lastGuess.set(pid, now);
+    const year = parseYear(text);
+    if (year === undefined) return reply('non'); // pas une année à 4 chiffres : il peut réessayer
+    s.guesses.push({ pid, year, ms: this.elapsedMs() });
+    reply('ok');
+    this.onSfx('tick');
+    // tout le monde (connecté) a répondu : on révèle sans attendre
+    const online = s.players.filter((x) => now - x.lastSeen < ONLINE_MS);
+    if (online.every((x) => s.guesses!.some((g) => g.pid === x.pid))) s.deadline = Math.min(s.deadline, now + 1200);
+    this.changed();
+  }
+
   private onGuess(pid: string, text: string, gid: number) {
     const s = this.s;
     const reply = (v: Verdict, pts?: number) => this.t.send({ t: 'verdict', to: pid, gid, v, pts });
     if (this.settings.mode !== 'ecrit') return;
     const p = s.players.find((x) => x.pid === pid);
     if (!p) return;
+    if (isTime(this.cfg)) return this.onYearGuess(pid, text, reply);
     if (s.phase !== 'listen' || s.pausedLeft !== undefined) return reply('trop-tard');
     if (s.found.some((f) => f.pid === pid)) return reply('deja');
     const now = Date.now();
@@ -671,7 +732,7 @@ export class HostGame {
   /** Infos privées pour la télécommande (la réponse de la musique en cours) */
   private sendRemoteInfo(to: string) {
     const t = this.s.phase === 'lobby' || this.s.phase === 'end' ? undefined : this.track();
-    this.t.send({ t: 'remote-info', to, title: t?.title ?? '', song: t?.song, artist: t?.artist, trackId: t?.id });
+    this.t.send({ t: 'remote-info', to, title: t?.title ?? '', song: t?.song, artist: t?.artist, year: isTime(this.cfg) ? t?.year : undefined, trackId: t?.id });
   }
   private pushRemoteInfo() { this.remotes.forEach((rid) => this.sendRemoteInfo(rid)); }
 

@@ -228,7 +228,7 @@ function Stage({ game }: { game: HostGame }) {
       <div className="stage-bg" />
       {badK > 0 && badOn && <div key={badK} className="bad-flash" />}
       <header className="stage-top">
-        <div className="logo">Blind<b>Buzz</b></div>
+        <div className="logo">{pub.target === 'annee' ? 'Time' : 'Blind'}<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
         {inGame && <div className="stage-count">Musique <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
@@ -265,7 +265,7 @@ function Stage({ game }: { game: HostGame }) {
               <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid)} color={teamColor(p.team)}
                 hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid}>
                 {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette musique">🔒</span>}
-                {pub.mode === 'ecrit' && pub.phase === 'listen' && pub.found.some((f) => f.pid === p.pid) && <span>✅</span>}
+                {pub.mode === 'ecrit' && pub.phase === 'listen' && (pub.target === 'annee' ? pub.answered?.includes(p.pid) : pub.found.some((f) => f.pid === p.pid)) && <span>✅</span>}
               </PlayerChip>
             ))}
           </div>
@@ -320,7 +320,9 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
       </div>
       <div className="lobby-side col">
         <div className="mode-banner">
-          {pub.mode === 'buzzer'
+          {pub.target === 'annee'
+            ? <><b>⏱️ TimeBuzz : trouve l'année !</b><span>L'œuvre est affichée. Tape l'année de sortie sur ton téléphone (une seule réponse !). Plus tu es proche, plus tu marques (jusqu'à {pub.rules.maxPoints} pts).</span></>
+            : pub.mode === 'buzzer'
             ? <><b>🔴 Mode buzzer</b><span>Le premier qui buzze répond à voix haute. Bonne réponse : +{pub.rules.pointsRight} pts. Mauvaise : bloqué pour la musique.</span></>
             : <><b>⌨️ Réponse écrite</b><span>Tape le nom du film, de la série, du jeu… sur ton téléphone. Tous ceux qui trouvent marquent{pub.rules.typedScoring === 'fixe' ? '' : ', les plus rapides marquent plus'}.</span></>}
         </div>
@@ -393,20 +395,28 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
   useEffect(() => { if (listening && !paused && sec >= 1 && sec <= 3) sfx.tick(); }, [sec, listening, paused]);
   return (
     <div className="listen">
+      {pub.target === 'annee' && pub.shown ? (
+        <div className="shown-zone"><CardView card={pub.shown} big /></div>
+      ) : (
       <div className={`vinyl-zone ${listening && !paused ? 'spin' : ''}`}>
         <div className="vinyl-glow" aria-hidden />
         <div className="vinyl"><div className="vinyl-label">?</div></div>
         <div className="eq">{Array.from({ length: 24 }, (_, i) => <span key={i} style={cssVars({ animationDelay: `${(i * 137) % 900}ms`, '--d': `${520 + (i * 97) % 520}ms` })} />)}</div>
         <div className="notes" aria-hidden>{['♪', '♫', '♪', '♬', '♫', '♪'].map((n, i) => <span key={i} style={cssVars({ '--i': i })}>{n}</span>)}</div>
       </div>
+      )}
       <div className="listen-info">
         {listening && <Ring left={left} total={pub.dur} size={150} />}
         <div className="listen-hint">
           {audioState === 'loading' && listening ? '⏳ Ça charge…'
             : audioState === 'error' ? '⚠️ Fichier audio introuvable'
+            : pub.target === 'annee' ? '⏱️ En quelle année est-ce sorti ? Tapez-la sur votre téléphone !'
             : pub.mode === 'buzzer' ? '🔴 Buzzez dès que vous savez !' : '⌨️ Écrivez le titre sur votre téléphone !'}
         </div>
-        {pub.mode === 'ecrit' && pub.found.length > 0 && (
+        {pub.target === 'annee' && (
+          <div className="answered-count">✅ {(pub.answered ?? []).filter((pid) => pub.players.some((p) => p.pid === pid)).length} / {pub.players.length} ont répondu</div>
+        )}
+        {pub.mode === 'ecrit' && pub.target !== 'annee' && pub.found.length > 0 && (
           <div className="found-list">
             {pub.found.map((f, i) => {
               const p = pub.players.find((x) => x.pid === f.pid);
@@ -415,7 +425,7 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
           </div>
         )}
       </div>
-      {pub.mode === 'ecrit' && <WrongBubbles pub={pub} />}
+      {pub.mode === 'ecrit' && pub.target !== 'annee' && <WrongBubbles pub={pub} />}
 
       {pub.phase === 'buzz' && pub.buzzer && buzzer && (
         <div className="buzz-overlay">
@@ -483,17 +493,41 @@ function Reveal({ pub, onReport }: { pub: PubState; onReport?: () => void }) {
   return (
     <div className="reveal">
       {winners.length > 0 && <Burst count={44} x="50%" y="38%" spread={300} />}
-      <div className="reveal-card zoom-in"><CardView card={pub.card} big /></div>
+      <div className="reveal-card zoom-in"><CardView card={pub.card} big yearBig={pub.target === 'annee'} /></div>
+      {pub.target === 'annee' && <YearResults pub={pub} />}
       <div className="reveal-who slide-up">
-        {winners.length === 0 && <span className="nobody">😶 Personne n'a trouvé</span>}
+        {winners.length === 0 && <span className="nobody">{pub.target === 'annee' ? "😶 Personne n'était assez proche" : "😶 Personne n'a trouvé"}</span>}
         {pub.mode === 'buzzer' && winners[0] && <span className="winner">🎉 {winners[0].p?.emoji} <b>{winners[0].p?.name}</b> a trouvé ! <b>+{winners[0].pts}</b></span>}
-        {pub.mode === 'ecrit' && winners.length > 0 && (
+        {pub.mode === 'ecrit' && pub.target !== 'annee' && winners.length > 0 && (
           <div className="found-list">
             {winners.map((w, i) => <span key={w.pid} className="found">{i + 1}. {w.p?.emoji} {w.p?.name} <b>+{w.pts}</b></span>)}
           </div>
         )}
       </div>
       {onReport && <button className="report-btn" onClick={onReport}>⚠️ Erreur ?</button>}
+    </div>
+  );
+}
+
+/** TimeBuzz : l'année donnée par chacun, du plus proche au plus loin, avec les points */
+function YearResults({ pub }: { pub: PubState }) {
+  const rows = pub.yearRes ?? [];
+  const answered = new Set(rows.map((r) => r.pid));
+  const silent = pub.players.filter((p) => !answered.has(p.pid));
+  return (
+    <div className="year-list">
+      {rows.map((r) => {
+        const p = pub.players.find((x) => x.pid === r.pid);
+        return (
+          <div key={r.pid} className={`year-row slide-up ${r.gap === 0 ? 'exact' : ''} ${r.pts === 0 ? 'zero' : ''}`}>
+            <span>{p?.emoji} {p?.name}</span>
+            <span className="yr-guess">{r.guess}</span>
+            <span className="yr-gap">{r.gap === 0 ? '🎯 pile !' : `à ${r.gap} an${r.gap > 1 ? 's' : ''}`}</span>
+            <b className="yr-pts">+{r.pts}</b>
+          </div>
+        );
+      })}
+      {silent.length > 0 && <small className="muted center">Pas de réponse : {silent.map((p) => p.name).join(', ')}</small>}
     </div>
   );
 }

@@ -83,6 +83,8 @@ export interface PickOpts {
   hasArtist: boolean;
   specials: boolean;
   finalTriple: boolean;
+  /** TimeBuzz : seulement « points doublés » (et la finale), jamais rapide / éclair / bonus */
+  yearGame?: boolean;
   rng?: () => number;
 }
 
@@ -94,9 +96,30 @@ export function pickSpecial(o: PickOpts): SpecialKind | undefined {
   if (!o.specials || isLast) return undefined;
   if (o.idx < 2 || o.prevSpecial) return undefined;
   if (rng() >= SPECIAL_CHANCE) return undefined;
-  const kinds: SpecialKind[] = ['double', 'rapide', 'flash'];
-  if (o.hasArtist) kinds.push('bonus');
+  const kinds: SpecialKind[] = o.yearGame ? ['double'] : ['double', 'rapide', 'flash'];
+  if (o.hasArtist && !o.yearGame) kinds.push('bonus');
   return kinds[Math.min(kinds.length - 1, Math.floor(rng() * kinds.length))];
+}
+
+/** TimeBuzz : l'année tapée (exactement 4 chiffres, espaces autour tolérés), sinon rien */
+export function parseYear(text: string): number | undefined {
+  const s = text.trim();
+  return /^\d{4}$/.test(s) ? Number(s) : undefined;
+}
+
+/** TimeBuzz : fenêtre d'indulgence (en années) selon la difficulté de la musique : plus c'est difficile, plus on pardonne */
+export const YEAR_WINDOW: Record<1 | 2 | 3, number> = { 1: 6, 2: 9, 3: 12 };
+
+/**
+ * TimeBuzz : points d'une réponse. Année exacte = `max` ; au-delà de la fenêtre = 0 ; entre les deux, dégressif.
+ * (Le multiplicateur de la manche spéciale s'applique ensuite avec `scaled`.)
+ */
+export function yearPoints(guess: number, year: number, difficulty: 1 | 2 | 3, max: number): number {
+  const w = YEAR_WINDOW[difficulty] ?? YEAR_WINDOW[2];
+  const gap = Math.abs(guess - year);
+  if (gap === 0) return max;
+  if (gap >= w) return 0;
+  return Math.round(max * (1 - gap / w));
 }
 
 /** Réponses acceptées pour l'artiste (« A & B », « A, B », « A feat. B » : chacun compte) */

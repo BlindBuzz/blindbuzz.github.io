@@ -303,11 +303,102 @@ async function teamsGame() {
   await ctx.close();
 }
 
+// ---------- TimeBuzz : l'œuvre est affichée, chacun tape UNE année ----------
+async function timeGame() {
+  const ctx = await browser.createBrowserContext();
+  const host = await ctx.newPage();
+  watch(host, 'écran(time)');
+  host.on('dialog', (d) => d.accept());
+  await host.setViewport({ width: 1366, height: 768 });
+  await host.goto(`${BASE}#/host`, { waitUntil: 'networkidle0' });
+  const bank = await host.evaluate(async () => (await (await fetch('bank/bank.json')).json()).tracks);
+  const withYear = bank.filter((t) => t.year);
+  const ids = withYear.slice(0, 3).map((t) => t.id);
+  const t1 = withYear[0];
+  await host.evaluate((id, ids) => {
+    const now = Date.now();
+    localStorage.setItem('buzzik.tests', JSON.stringify([{ id, name: 'Test TimeBuzz', trackIds: ids, createdAt: now, updatedAt: now,
+      settings: { target: 'annee', mode: 'ecrit', listenTime: 8, revealTime: 8, answerTime: 3, pointsRight: 2, pointsWrong: 0, typedScoring: 'rapidite', maxPoints: 10, showWrong: true, scoresEvery: 0, volume: 0.5, teams: 0, specials: false, finalTriple: true, gages: true } }]));
+  }, 'e2e-time', ids);
+  await host.goto(`${BASE}#/run/e2e-time`, { waitUntil: 'networkidle0' });
+  await wf(host, () => document.body.innerText.includes('Options de la partie'));
+  if (LOCAL) await host.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Mode test'))?.querySelector('input')?.click());
+  await clickText(host, 'Ouvrir la salle');
+  await host.waitForSelector('.lobby-pin b');
+  const pin = await host.$eval('.lobby-pin b', (e) => e.textContent);
+  console.log(`[time] PIN ${pin}`);
+  const players = [];
+  for (const name of ['Alice', 'Bob']) {
+    const p = await ctx.newPage();
+    watch(p, name);
+    await p.setViewport({ width: 390, height: 800 });
+    await p.goto(`${BASE}#/j/${pin}${LOCAL ? '?l=1' : ''}`, { waitUntil: 'networkidle0' });
+    await p.waitForSelector('.name-input');
+    await p.focus('.name-input');
+    await p.keyboard.down('Control'); await p.keyboard.press('KeyA'); await p.keyboard.up('Control');
+    await p.keyboard.press('Backspace');
+    await p.type('.name-input', name);
+    await clickText(p, "C'est parti");
+    players.push(p);
+  }
+  const [A, B] = players;
+  await wf(host, () => document.querySelectorAll('.lobby-player').length === 2);
+  await shot(host, 'time-0-salle');
+  await host.bringToFront();
+  await clickText(host, 'Lancer le blind test');
+
+  // musique 1 : l'œuvre est visible dès l'écoute, sans l'année
+  await waitPhase(A, 'listen');
+  await wf(host, () => !!document.querySelector('.shown-zone .work-title'));
+  await wf(A, () => !!document.querySelector('.shown-row .work-title') && !!document.querySelector('.type-input'));
+  if ((await host.$eval('.stage-top .logo', (e) => e.textContent)) !== 'TimeBuzz') throw new Error('Le logo devrait être TimeBuzz');
+  if (await host.evaluate(() => !!document.querySelector('.shown-zone .work-year'))) throw new Error("L'année ne doit pas être affichée pendant l'écoute");
+  const attrs = await A.$eval('.type-input', (e) => [e.getAttribute('inputmode'), e.getAttribute('maxlength'), e.getAttribute('placeholder')]);
+  if (attrs[0] !== 'numeric' || attrs[1] !== '4') throw new Error(`Champ année inattendu : ${attrs}`);
+  await new Promise((r) => setTimeout(r, 2200)); // animations du titre
+  await shot(host, 'time-1-ecoute');
+  await shot(A, 'time-1-tel-ecoute');
+
+  // Alice : l'année exacte ; Bob : un an de plus. Une seule réponse chacun.
+  await A.type('.type-input', String(t1.year));
+  await A.keyboard.press('Enter');
+  await wf(A, () => document.body.innerText.includes('Réponse enregistrée'));
+  if (await A.evaluate(() => !!document.querySelector('.type-input'))) throw new Error('Alice ne doit plus pouvoir changer sa réponse');
+  await wf(host, () => document.querySelector('.answered-count')?.textContent.includes('1 / 2'));
+  if (await host.evaluate(() => document.querySelectorAll('.wrong').length)) throw new Error("Les années tapées ne doivent pas s'afficher en bulles");
+  await shot(host, 'time-2-un-a-repondu');
+  await shot(A, 'time-2-tel-enregistre');
+  await B.type('.type-input', String(t1.year + 1));
+  await B.keyboard.press('Enter');
+  await waitPhase(host, 'reveal'); // tout le monde a répondu -> révélation rapide
+  await wf(host, () => document.querySelectorAll('.year-row').length === 2);
+  await host.bringToFront(); // une page en arrière-plan ne joue pas les animations
+  await new Promise((r) => setTimeout(r, 2200)); // animations du titre
+  await shot(host, 'time-3-fiche');
+  await wf(A, () => !!document.querySelector('.year-mine'));
+  await shot(A, 'time-3-tel-fiche');
+  const hostYear = await host.$eval('.reveal .work-year', (e) => e.textContent);
+  if (hostYear !== String(t1.year)) throw new Error(`La fiche devrait montrer ${t1.year}, pas ${hostYear}`);
+  const pts = await host.$$eval('.year-row .yr-pts', (els) => els.map((e) => Number(e.textContent.replace('+', ''))));
+  console.log('[time] points (Alice, Bob)', pts);
+  if (!(pts[0] > pts[1] && pts[1] > 0)) throw new Error(`Alice (année exacte) devrait avoir plus que Bob, tous deux > 0 : ${pts}`);
+
+  await clickText(host, 'Terminer');
+  await waitPhase(host, 'end');
+  await shot(host, 'time-4-fin');
+  const scores = await host.evaluate(() => [...document.querySelectorAll('.podium-col')].map((c) => c.innerText.replace(/\n/g, ' ')));
+  console.log('[time] podium', scores);
+  if (!scores.some((s) => s.includes('Alice') && s.includes(`${pts[0]} pts`))) throw new Error(`Alice devrait avoir ${pts[0]} pts`);
+  if (!scores.some((s) => s.includes('Bob') && s.includes(`${pts[1]} pts`))) throw new Error(`Bob devrait avoir ${pts[1]} pts`);
+  await ctx.close();
+}
+
 try {
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
   if (!only || only === 'buzzer') await game('buzzer');
   if (!only || only === 'ecrit') await game('ecrit');
   if (!only || only === 'equipes') await teamsGame();
+  if (!only || only === 'time') await timeGame();
 } catch (e) {
   console.error('ÉCHEC', e.message);
   process.exitCode = 1;

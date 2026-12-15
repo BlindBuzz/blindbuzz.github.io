@@ -1,5 +1,5 @@
 import { TEAMS } from '../game/rules';
-import { DEFAULT_SETTINGS, MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
+import { DEFAULT_SETTINGS, isTime, MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
 
 const SCORINGS: { id: TypedScoring; label: string; help: (s: GameSettings) => string }[] = [
   { id: 'rapidite', label: '⚡ Rapidité', help: (s) => `Jusqu'à ${s.maxPoints} pts : plus tu réponds vite, plus tu marques (au moins ${Math.max(1, Math.round(s.maxPoints / 2))}).` },
@@ -25,8 +25,17 @@ function Num({ label, value, onChange, min, max, step = 1, unit }: { label: stri
 export function SettingsForm({ value, onChange }: { value: GameSettings; onChange: (s: GameSettings) => void }) {
   const s = { ...DEFAULT_SETTINGS, ...value };
   const set = (p: Partial<GameSettings>) => onChange({ ...s, ...p });
+  const time = isTime(s);
   return (
     <div className="col settings-form">
+      <div className="field"><span>Jeu</span>
+        <div className="seg">
+          <button type="button" className={`seg-btn ${!time ? 'on' : ''}`} onClick={() => set({ target: 'titre' })}>🎵 BlindBuzz : trouver le titre</button>
+          <button type="button" className={`seg-btn ${time ? 'on' : ''}`} onClick={() => set({ target: 'annee', mode: 'ecrit', listenTime: s.mode === 'ecrit' ? s.listenTime : MODE_LISTEN.ecrit })}>⏱️ TimeBuzz : trouver l'année</button>
+        </div>
+        {time && <small className="muted">L'œuvre est affichée dès le début : chacun tape une seule année. Plus on est proche, plus on marque (les musiques difficiles pardonnent plus d'écart).</small>}
+      </div>
+      {!time && (
       <div className="mode-pick">
         <button type="button" className={`mode-btn ${s.mode === 'buzzer' ? 'on' : ''}`} onClick={() => set({ mode: 'buzzer', listenTime: s.mode === 'buzzer' ? s.listenTime : MODE_LISTEN.buzzer })}>
           <span className="mode-ico">🔴</span>
@@ -39,6 +48,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
           <small>Tout le monde tape le nom de l'œuvre sur son téléphone : tous ceux qui trouvent marquent.</small>
         </button>
       </div>
+      )}
 
       <div className="grid-3">
         <Num label="Écoute" value={s.listenTime} onChange={(v) => set({ listenTime: v })} min={5} max={60} unit=" s" />
@@ -46,7 +56,11 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
         <Num label="Classement toutes les" value={s.scoresEvery} onChange={(v) => set({ scoresEvery: v })} min={0} max={50} step={5} unit={s.scoresEvery ? ' musiques' : ' (fin)'} />
       </div>
 
-      {s.mode === 'buzzer' ? (
+      {time ? (
+        <div className="grid-3">
+          <Num label="Points pour l'année exacte" value={s.maxPoints} onChange={(v) => set({ maxPoints: v })} min={1} max={100} />
+        </div>
+      ) : s.mode === 'buzzer' ? (
         <div className="grid-3">
           <Num label="Temps pour répondre" value={s.answerTime} onChange={(v) => set({ answerTime: v })} min={3} max={30} unit=" s" />
           <Num label="Bonne réponse" value={s.pointsRight} onChange={(v) => set({ pointsRight: v })} min={1} max={20} unit=" pts" />
@@ -80,7 +94,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
         <small className="muted">{s.teams ? 'Chaque joueur choisit son équipe sur son téléphone. Le score d\'équipe = la somme des points des membres.' : 'Chacun joue pour son propre score.'}</small>
       </div>
       <div className="col" style={{ gap: 8 }}>
-        <label className="check"><input type="checkbox" checked={s.specials} onChange={(e) => set({ specials: e.target.checked })} /> ✨ Manches spéciales (points doublés, musique accélérée, extrait éclair, bonus artiste)</label>
+        <label className="check"><input type="checkbox" checked={s.specials} onChange={(e) => set({ specials: e.target.checked })} /> ✨ Manches spéciales {time ? '(points doublés)' : '(points doublés, musique accélérée, extrait éclair, bonus artiste)'}</label>
         <label className="check"><input type="checkbox" checked={s.finalTriple} onChange={(e) => set({ finalTriple: e.target.checked })} /> 🔥 Dernière musique : points ×3</label>
         <label className="check"><input type="checkbox" checked={s.gages} onChange={(e) => set({ gages: e.target.checked })} /> 🎲 Un gage pour le dernier</label>
       </div>

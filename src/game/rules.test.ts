@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artistParts, balanceTeams, bonusPoints, drawIds, gameMix, hintParts, leastFilledTeam, pickSpecial, encoreState, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint } from './rules';
+import { artistParts, balanceTeams, bonusPoints, parseYear, yearPoints, drawIds, gameMix, hintParts, leastFilledTeam, pickSpecial, encoreState, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint } from './rules';
 import type { Filters } from '../types';
 
 /** générateur « au hasard » prévisible */
@@ -53,8 +53,53 @@ describe('pickSpecial', () => {
     expect(pickSpecial({ ...base, idx: 19, prevSpecial: true, rng: () => 0 })).toBe('final');
     expect(pickSpecial({ ...base, idx: 19, finalTriple: false, rng: () => 0 })).toBeUndefined();
   });
+  it('TimeBuzz : seulement « points doublés », jamais rapide / éclair / bonus', () => {
+    for (const r of [0, 0.3, 0.6, 0.99]) expect(pickSpecial({ ...base, yearGame: true, rng: seq(0, r) })).toBe('double');
+    expect(pickSpecial({ ...base, yearGame: true, rng: () => 0.99 })).toBeUndefined();
+    expect(pickSpecial({ ...base, yearGame: true, specials: false, rng: () => 0 })).toBeUndefined();
+  });
+  it('TimeBuzz : la finale ×3 reste', () => {
+    expect(pickSpecial({ ...base, yearGame: true, idx: 19, rng: () => 0 })).toBe('final');
+  });
   it('partie sans fin : pas de finale', () => {
     expect(pickSpecial({ ...base, total: 0, idx: 19, finalTriple: true, rng: () => 0.99 })).toBeUndefined();
+  });
+});
+
+describe('TimeBuzz : parseYear', () => {
+  it('4 chiffres exactement (espaces autour tolérés)', () => {
+    expect(parseYear('1994')).toBe(1994);
+    expect(parseYear('  1994 ')).toBe(1994);
+  });
+  it('texte non numérique, incomplet, trop long ou vide = rien', () => {
+    for (const t of ['Le Roi Lion', '94', '199', '19944', '19 94', '', 'mil neuf cent', '1994a']) expect(parseYear(t)).toBeUndefined();
+  });
+});
+
+describe('TimeBuzz : yearPoints', () => {
+  it('année exacte = max, quelle que soit la difficulté', () => {
+    for (const d of [1, 2, 3] as const) expect(yearPoints(1994, 1994, d, 10)).toBe(10);
+    expect(yearPoints(1994, 1994, 1, 7)).toBe(7);
+  });
+  it('facile (fenêtre 6) : écart 1 → 8, écart 3 → 5, écart 6 → 0', () => {
+    expect(yearPoints(1995, 1994, 1, 10)).toBe(8);
+    expect(yearPoints(1991, 1994, 1, 10)).toBe(5);
+    expect(yearPoints(2000, 1994, 1, 10)).toBe(0);
+    expect(yearPoints(1988, 1994, 1, 10)).toBe(0);
+  });
+  it('difficile (fenêtre 12) : écart 3 → 8, écart 6 → 5, écart 12 → 0', () => {
+    expect(yearPoints(1997, 1994, 3, 10)).toBe(8);
+    expect(yearPoints(1988, 1994, 3, 10)).toBe(5);
+    expect(yearPoints(2006, 1994, 3, 10)).toBe(0);
+  });
+  it('moyen (fenêtre 9) : écart 3 → 7, écart 9 → 0 ; plus la musique est dure, plus on pardonne', () => {
+    expect(yearPoints(1991, 1994, 2, 10)).toBe(7);
+    expect(yearPoints(2003, 1994, 2, 10)).toBe(0);
+    expect(yearPoints(1991, 1994, 3, 10)).toBeGreaterThan(yearPoints(1991, 1994, 1, 10));
+  });
+  it('la manche spéciale multiplie ensuite', () => {
+    expect(scaled(yearPoints(1995, 1994, 1, 10), 'double')).toBe(16);
+    expect(scaled(yearPoints(1994, 1994, 2, 10), 'final')).toBe(30);
   });
 });
 

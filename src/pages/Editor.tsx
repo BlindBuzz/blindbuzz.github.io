@@ -5,7 +5,7 @@ import { SettingsForm } from '../components/SettingsForm';
 import { applyBankFilter, EMPTY_BANK_FILTER, FilterBar, TrackRow, usePreviewId } from '../components/TrackBits';
 import { describe, shuffle } from '../generate';
 import { getTest, rememberSettings, saveTest } from '../storage';
-import type { BlindTest } from '../types';
+import { isTime, type BlindTest, type Filters } from '../types';
 import { Nav } from './Library';
 
 /** Construire son blind test à la main à partir de la banque */
@@ -95,7 +95,13 @@ export function EditorPage({ testId }: { testId: string }) {
 
         <section className="card col">
           <h3>⚙️ Règles de la partie</h3>
-          <SettingsForm value={t.settings} onChange={(s) => set({ settings: s })} />
+          <SettingsForm value={t.settings} onChange={(s) => {
+            // TimeBuzz : les tirages (« Rejouer », partie sans fin) écartent les musiques sans année
+            const yr = isTime(s);
+            const fix = (f: Filters): Filters => ({ ...f, needYear: yr || undefined });
+            set({ settings: s, ...(t.gen ? { gen: { ...t.gen, filters: fix(t.gen.filters) } } : {}), ...(t.infinite ? { infinite: fix(t.infinite) } : {}) });
+          }} />
+          {isTime(t.settings) && t.trackIds.some((id) => byId.has(id) && !byId.get(id)?.year) && <p className="muted small">⏱️ Les musiques sans année de sortie seront sautées automatiquement pendant la partie.</p>}
         </section>
       </div>
     </div>

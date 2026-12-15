@@ -71,6 +71,17 @@ Propriétaire non-développeur → explications simples en français.
   (actions `stats-get`/`stats-add` de la fonction, max 200 parties par musique). BankPage affiche « au départ X, corrigée par vos parties ».
 - La difficulté de la musique en cours (★ Facile vert / Moyen jaune / Difficile rouge) s'affiche dans l'étiquette `HintPill`, à chaque musique, grand écran et téléphones (`PubState.diff`, 15/12/2026).
 
+## TimeBuzz (15/12/2026, demande de Gabin)
+Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.year`). Bouton « 🎵 BlindBuzz ⇄ / ⏱️ TimeBuzz ⇄ » à côté du logo
+(`src/appMode.ts`, localStorage `buzzik.app`) ; tout le reste est pareil (thèmes, express, soirée, générateur, sans fin, éditeur).
+- `GameSettings.target = 'annee'` (absent = BlindBuzz) ; `Filters.needYear` écarte les musiques sans année ; « Mes blind tests » filtré par jeu.
+- Toujours en réponse écrite, UNE seule année par joueur, aucune bulle pendant l'écoute (`PubState.answered`, `shown` = fiche sans année).
+- Points à la révélation : `yearPoints` (rules.ts) = max × (1 − écart / W), W = 6 / 9 / 12 ans selon la difficulté (facile / moyen / difficile),
+  0 au-delà ; ×2 / ×3 des manches double et finale (seule manche spéciale en TimeBuzz). `PubState.yearRes` = classement par écart.
+- Pas de `pushResult` en TimeBuzz (n'apprend pas la difficulté). Test : `node tests/e2e.mjs --only=time`.
+- Années écrites de mémoire par les sous-agents : vérification `py -3 tools/check_years.py` (Wikidata / MusicBrainz) -> `.tmp/work/years-diff.txt`.
+- e2e : une page en arrière-plan ne joue pas les animations (fiche vide sur les captures) -> `bringToFront()` avant la capture.
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).

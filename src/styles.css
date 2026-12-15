@@ -637,3 +637,32 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .theme-main small { opacity: .9; }
 .theme-endless { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 1.1em; cursor: pointer; }
 .theme-endless:hover { background: rgba(0,0,0,.65); }
+
+/* ---- TimeBuzz ---- */
+.app-switch { margin-right: 8px; border-radius: 999px; white-space: nowrap; }
+.time-banner { text-align: center; border-color: rgba(77,171,247,.45); }
+.time-banner h1 { margin: 0 0 6px; }
+.time-banner h1 b { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.time-banner p { margin: 0; font-size: 1.1em; }
+.work-year.year-huge { font-family: var(--title); font-weight: 900; font-size: clamp(3.5em, 9vw, 7.5em); line-height: 1; color: var(--accent); letter-spacing: -.02em; }
+.work-card.big .work-year.year-huge { font-size: clamp(3.5em, 9vw, 7.5em); }
+.phone .work-year.year-huge { font-size: 4.2em; }
+.shown-zone { display: flex; justify-content: center; width: min(1000px, 56vw); }
+.work-card.compact { padding: 8px; gap: 10px; flex-direction: row !important; text-align: left !important; }
+.work-card.compact .work-cover { width: 54px; }
+.work-card.compact .work-title { font-size: 1.1em; }
+.work-card.compact .work-song { font-size: .9em; }
+.phone .work-card.compact .row { justify-content: flex-start; }
+.shown-row { display: flex; justify-content: center; margin-bottom: 10px; width: 100%; }
+.answered-count { font-size: 1.4em; font-weight: 800; opacity: .9; }
+.year-list { display: flex; flex-direction: column; gap: 6px; width: min(640px, 92vw); }
+.year-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 14px; align-items: center; padding: 8px 14px; border-radius: 12px; background: rgba(0,0,0,.28); border: 1px solid var(--line); font-size: 1.3em; }
+.year-row.exact { border-color: var(--good, #2fd27a); background: rgba(47,210,122,.16); }
+.year-row.zero { opacity: .6; }
+.year-row .yr-guess { font-family: var(--title); font-weight: 800; }
+.year-row .yr-gap { color: var(--muted); }
+.year-row .yr-pts { font-weight: 900; min-width: 3.2em; text-align: right; }
+.year-mine { text-align: center; font-size: 1.2em; }
+.year-mine b { font-size: 1.3em; }
+.year-wait { text-align: center; }
+.year-wait .year-saved { font-size: 1.4em; font-weight: 800; }

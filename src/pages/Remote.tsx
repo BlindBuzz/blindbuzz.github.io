@@ -9,7 +9,7 @@ import { uid } from '../storage';
 // Télécommande de l'animateur sur téléphone : #/r/<PIN>?k=<clé> (la clé est affichée dans le QR code du grand écran).
 // Elle reçoit l'état public comme les joueurs, plus un message privé avec le titre de la musique en cours.
 
-interface Info { title: string; song?: string; artist?: string; trackId?: string }
+interface Info { title: string; song?: string; artist?: string; year?: number; trackId?: string }
 
 const PHASE_LABEL: Record<PubState['phase'], string> = {
   lobby: 'Salle d\'attente', intro: 'Annonce de la musique', listen: 'Écoute', buzz: 'Quelqu\'un a buzzé', reveal: 'Fiche de l\'œuvre', scores: 'Classement', end: 'Fin de partie',
@@ -34,7 +34,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
     t.onStatus((s) => { setNet(s); if (s === 'online') hello(); });
     t.onMessage((m: Msg) => {
       if (m.t === 'state') { setPub(m.s); return; }
-      if (m.t === 'remote-info' && m.to === rid.current) setInfo({ title: m.title, song: m.song, artist: m.artist, trackId: m.trackId });
+      if (m.t === 'remote-info' && m.to === rid.current) setInfo({ title: m.title, song: m.song, artist: m.artist, year: m.year, trackId: m.trackId });
     });
     const beat = window.setInterval(hello, 5000); // si l'écran a été rechargé, il nous retrouve
     return () => { clearInterval(beat); t.close(); };
@@ -74,7 +74,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
   return (
     <div className={`app phone remote phase-${pub.phase}`} data-phase={pub.phase}>
       <header className="phone-top">
-        <span className="pt-me">📱 Télécommande</span>
+        <span className="pt-me">📱 Télécommande{pub.target === 'annee' ? ' · TimeBuzz' : ''}</span>
         <span className="pt-idx">{inGame ? `Musique ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
@@ -85,6 +85,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
           {showInfo && (
             <div className="remote-answer">
               <small className="muted">🔒 La réponse (pour toi seul)</small>
+              {pub.target === 'annee' && info.year && <b className="year-huge work-year">{info.year}</b>}
               <b>{info.title}</b>
               {(info.song || info.artist) && <span>♪ {info.song}{info.song && info.artist ? ' — ' : ''}{info.artist}</span>}
             </div>
