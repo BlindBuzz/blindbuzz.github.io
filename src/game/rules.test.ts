@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artistParts, balanceTeams, bonusPoints, parseYear, yearPoints, drawIds, gameMix, hintParts, leastFilledTeam, pickSpecial, encoreState, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint } from './rules';
+import { artistParts, balanceTeams, bonusPoints, ageFactor, fmtYear, parseYear, yearPoints, drawIds, gameMix, hintParts, leastFilledTeam, pickSpecial, encoreState, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint } from './rules';
 import type { Filters } from '../types';
 
 /** générateur « au hasard » prévisible */
@@ -71,8 +71,54 @@ describe('TimeBuzz : parseYear', () => {
     expect(parseYear('1994')).toBe(1994);
     expect(parseYear('  1994 ')).toBe(1994);
   });
-  it('texte non numérique, incomplet, trop long ou vide = rien', () => {
-    for (const t of ['Le Roi Lion', '94', '199', '19944', '19 94', '', 'mil neuf cent', '1994a']) expect(parseYear(t)).toBeUndefined();
+  it('1 à 4 chiffres acceptés', () => {
+    expect(parseYear('94')).toBe(94);
+    expect(parseYear('199')).toBe(199);
+    expect(parseYear('7')).toBe(7);
+  });
+  it('avant J.-C. : « - » devant ou « av » derrière', () => {
+    expect(parseYear('-2560')).toBe(-2560);
+    expect(parseYear('- 776')).toBe(-776);
+    expect(parseYear('2560 av')).toBe(-2560);
+    expect(parseYear('2560 av.')).toBe(-2560);
+    expect(parseYear('2560 av. J.-C.')).toBe(-2560);
+    expect(parseYear('2560 Av JC')).toBe(-2560);
+    expect(parseYear('480 avant JC')).toBe(-480);
+    expect(parseYear('480 avant J.-C.')).toBe(-480);
+  });
+  it('texte non numérique, 5 chiffres, zéro ou vide = rien', () => {
+    for (const t of ['Le Roi Lion', '19944', '19 94', '', 'mil neuf cent', '1994a', '0', '-0', '0 av', '-', 'av', '2560 apres']) expect(parseYear(t)).toBeUndefined();
+  });
+});
+
+describe('TimeBuzz : fmtYear', () => {
+  it('« av. J.-C. » si négatif', () => {
+    expect(fmtYear(1889)).toBe('1889');
+    expect(fmtYear(-2560)).toBe('2560 av. J.-C.');
+    expect(fmtYear(-44)).toBe('44 av. J.-C.');
+  });
+});
+
+describe('TimeBuzz : objets anciens (facteur d\'ancienneté)', () => {
+  it('âge / 40 ans, au moins 1', () => {
+    expect(ageFactor(1889, 2026)).toBeCloseTo(3.425, 3);
+    expect(ageFactor(-2560, 2026)).toBeCloseTo(114.65, 2);
+    expect(ageFactor(2010, 2026)).toBe(1);
+    expect(ageFactor(2026, 2026)).toBe(1);
+  });
+  it('la fenêtre s\'élargit : Tour Eiffel (facile, ×3,4) pardonne 10 ans', () => {
+    const f = ageFactor(1889, 2026);
+    expect(yearPoints(1899, 1889, 1, 10)).toBe(0); // sans facteur : fenêtre de 6 ans dépassée
+    expect(yearPoints(1899, 1889, 1, 10, f)).toBe(5); // fenêtre 20,5 ans : 10 × (1 − 10 / 20,55)
+    expect(yearPoints(1889, 1889, 1, 10, f)).toBe(10);
+  });
+  it('pyramide (−2560) : à 300 ans près, il reste des points', () => {
+    const f = ageFactor(-2560, 2026);
+    expect(yearPoints(-2260, -2560, 1, 10, f)).toBeGreaterThan(5);
+    expect(yearPoints(-2560, -2560, 3, 10, f)).toBe(10);
+  });
+  it('facteur 1 = comportement des musiques', () => {
+    expect(yearPoints(1995, 1994, 1, 10, 1)).toBe(8);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 // ---------- Petite boîte à outils d'animation ----------
 // Les durées, courbes et keyframes sont dans src/styles.css (variables --dur-*, --ease-*).
@@ -188,9 +188,17 @@ export function Typewriter({ text, delay = 0, total = 1300 }: { text: string; de
   if (reduced()) return <>{text}</>;
   const chars = [...text];
   const step = Math.min(45, total / Math.max(1, chars.length));
+  // lettres groupées par mot : la ligne ne se coupe jamais au milieu d'un mot
+  const words: { c: string; i: number }[][] = [[]];
+  chars.forEach((c, i) => { if (c === ' ') words.push([]); else words[words.length - 1].push({ c, i }); });
   return (
     <>
-      {chars.map((c, i) => (c === ' ' ? ' ' : <span key={i} className="tw" style={{ animationDelay: `${Math.round(delay + i * step)}ms` }}>{c}</span>))}
+      {words.map((w, wi) => (
+        <Fragment key={wi}>
+          {wi > 0 && ' '}
+          <span className="tw-word">{w.map(({ c, i }) => <span key={i} className="tw" style={{ animationDelay: `${Math.round(delay + i * step)}ms` }}>{c}</span>)}</span>
+        </Fragment>
+      ))}
     </>
   );
 }

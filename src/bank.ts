@@ -12,6 +12,7 @@ export const CATEGORIES: Record<Category, { label: string; plural: string; emoji
   'jeu-video': { label: 'Jeu vidéo', plural: 'Jeux vidéo', emoji: '🎮', color: '#69db7c' },
   chanson: { label: 'Chanson', plural: 'Chansons', emoji: '🎤', color: '#b197fc' },
   tv: { label: 'Émission TV / pub', plural: 'Émissions TV / pubs', emoji: '📡', color: '#ffd43b' },
+  objet: { label: 'Objets & monuments', plural: 'Objets & monuments', emoji: '🏛️', color: '#38d9a9' },
   autre: { label: 'Autre', plural: 'Autres', emoji: '🎵', color: '#adb5bd' },
 };
 export const CATEGORY_LIST = Object.keys(CATEGORIES) as Category[];

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ReportForm } from '../components/ReportForm';
 import { SpecialBadge } from '../components/Special';
-import { SPECIALS } from '../game/rules';
+import { fmtYear, SPECIALS } from '../game/rules';
 import type { Msg, PubState, RemoteCmd } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
@@ -75,7 +75,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
     <div className={`app phone remote phase-${pub.phase}`} data-phase={pub.phase}>
       <header className="phone-top">
         <span className="pt-me">📱 Télécommande{pub.target === 'annee' ? ' · TimeBuzz' : ''}</span>
-        <span className="pt-idx">{inGame ? `Musique ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
+        <span className="pt-idx">{inGame ? `${pub.target === 'annee' ? 'Question' : 'Musique'} ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
       <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -85,7 +85,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
           {showInfo && (
             <div className="remote-answer">
               <small className="muted">🔒 La réponse (pour toi seul)</small>
-              {pub.target === 'annee' && info.year && <b className="year-huge work-year">{info.year}</b>}
+              {pub.target === 'annee' && info.year && <b className="year-huge work-year">{fmtYear(info.year)}</b>}
               <b>{info.title}</b>
               {(info.song || info.artist) && <span>♪ {info.song}{info.song && info.artist ? ' — ' : ''}{info.artist}</span>}
             </div>

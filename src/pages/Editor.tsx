@@ -26,7 +26,9 @@ export function EditorPage({ testId }: { testId: string }) {
   if (!t) return <div className="page"><p>Ce blind test n'existe plus.</p><button className="btn" onClick={() => go('/host')}>Retour</button></div>;
   const set = (p: Partial<BlindTest>) => setT({ ...t, ...p });
   const chosen = new Set(t.trackIds);
-  const results = bank ? applyBankFilter(bank.tracks, filter) : [];
+  // les objets & monuments n'existent qu'en TimeBuzz
+  const pool = (bank?.tracks ?? []).filter((x) => isTime(t.settings) || x.category !== 'objet');
+  const results = applyBankFilter(pool, filter);
   const move = (from: number, to: number) => {
     const ids = [...t.trackIds];
     const [x] = ids.splice(from, 1);
@@ -52,7 +54,7 @@ export function EditorPage({ testId }: { testId: string }) {
         <div className="editor-cols">
           <section className="card col">
             <h3>📚 Banque <small className="muted">({results.length})</small></h3>
-            <FilterBar value={filter} onChange={setFilter} tracks={bank?.tracks ?? []} />
+            <FilterBar value={filter} onChange={setFilter} tracks={pool} />
             <div className="row small">
               <button className="btn btn-sm" disabled={!results.some((x) => !chosen.has(x.id))} onClick={() => set({ trackIds: [...t.trackIds, ...results.filter((x) => !chosen.has(x.id)).map((x) => x.id)] })}>＋ Tout ajouter</button>
             </div>

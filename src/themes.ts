@@ -13,6 +13,19 @@ export interface Theme {
   count?: number;
 }
 
+/** Thèmes d'objets & monuments : seulement en TimeBuzz (les filtres sont à utiliser avec `needYear`) */
+export const TIME_THEMES: Theme[] = [
+  { id: 'objets-tout', name: 'Objets & monuments', emoji: '🏛️', colors: ['#38d9a9', '#0b7285'], filters: { categories: ['objet'], difficulties: [], keywords: [] } },
+  { id: 'objets-quotidien', name: 'Objets du quotidien', emoji: '🪥', colors: ['#ffa94d', '#d9480f'], filters: { categories: ['objet'], difficulties: [], keywords: ['quotidien'] } },
+  { id: 'objets-technologie', name: 'Technologie', emoji: '💻', colors: ['#4dabf7', '#1864ab'], filters: { categories: ['objet'], difficulties: [], keywords: ['technologie'] } },
+  { id: 'objets-monuments', name: 'Monuments', emoji: '🗼', colors: ['#e599f7', '#862e9c'], filters: { categories: ['objet'], difficulties: [], keywords: ['monuments'] } },
+  { id: 'objets-transports', name: 'Transports', emoji: '🚂', colors: ['#74c0fc', '#1c7ed6'], filters: { categories: ['objet'], difficulties: [], keywords: ['transports'] } },
+  { id: 'objets-sciences', name: 'Sciences & découvertes', emoji: '🔬', colors: ['#69db7c', '#2b8a3e'], filters: { categories: ['objet'], difficulties: [], keywords: ['sciences'] } },
+  { id: 'objets-marques', name: 'Marques & produits', emoji: '🏷️', colors: ['#ff8787', '#c92a2a'], filters: { categories: ['objet'], difficulties: [], keywords: ['marques'] } },
+  { id: 'objets-loisirs', name: 'Jeux, sports & loisirs', emoji: '🎲', colors: ['#ffd43b', '#e8590c'], filters: { categories: ['objet'], difficulties: [], keywords: ['loisirs'] } },
+  { id: 'objets-mode', name: 'Mode & culture', emoji: '👗', colors: ['#f783ac', '#a61e4d'], filters: { categories: ['objet'], difficulties: [], keywords: ['mode'] } },
+];
+
 const F = (over: Partial<Filters> = {}): Filters => ({ categories: [], difficulties: [], keywords: [], ...over });
 
 export const THEMES: Theme[] = [

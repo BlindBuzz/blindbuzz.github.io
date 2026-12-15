@@ -4,7 +4,7 @@ import { Burst, CountUp, EmojiRain } from '../components/fx';
 import { HintPill } from '../components/Hint';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
-import { scaled, TEAMS } from '../game/rules';
+import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
 import { REACTIONS, type Card, type Msg, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
@@ -240,7 +240,8 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
           <YearPad pub={pub} offset={offset} attempts={attempts}
             onGuess={(text) => {
               const gid = Date.now();
-              setAttempts((a) => [...a, { gid, text }]);
+              const y = parseYear(text);
+              setAttempts((a) => [...a, { gid, text: y !== undefined ? fmtYear(y) : text }]);
               send({ t: 'guess', pid: me.pid, text, gid });
             }} me={me.pid} />
         )}
@@ -381,9 +382,11 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
 // ---------- TimeBuzz : une seule année par joueur ----------
 function YearPad({ pub, offset, attempts, onGuess, me }: { pub: PubState; offset: number; attempts: Attempt[]; onGuess: (t: string) => void; me: string }) {
   const [text, setText] = useState('');
+  const [bc, setBc] = useState(false); // « av. J.-C. » (objets & monuments)
   const input = useRef<HTMLInputElement>(null);
   const now = useNow(150) + offset;
   const left = pub.pausedLeft ?? Math.max(0, pub.deadline - now);
+  const isObject = pub.shown?.category === 'objet';
   const saved = attempts.find((a) => a.v === 'ok' || a.v === 'deja');
   const done = !!saved || !!pub.answered?.includes(me);
   const last = attempts[attempts.length - 1];
@@ -402,14 +405,19 @@ function YearPad({ pub, offset, attempts, onGuess, me }: { pub: PubState; offset
     <div className="col type-pad">
       <div className="row">
         <Ring left={left} total={pub.dur} size={64} />
-        <div className="grow muted small">En quelle année est sortie cette œuvre ? Une seule réponse !</div>
+        <div className="grow muted small">{isObject ? 'En quelle année ?' : 'En quelle année est sortie cette œuvre ?'} Une seule réponse !</div>
       </div>
-      <form className="type-form" onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { onGuess(t); setText(''); } }}>
+      <form className="type-form" onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { onGuess(isObject && bc ? `-${t}` : t); setText(''); } }}>
         <input ref={input} className={`input type-input ${last?.v === 'non' ? 'fx-bad' : ''}`} key={last?.gid} value={text} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
-          placeholder="L'année… (ex. 1994)" inputMode="numeric" pattern="[0-9]*" autoComplete="off" enterKeyHint="send" maxLength={4} />
-        <button className="btn btn-primary btn-big" disabled={text.trim().length !== 4 || pub.pausedLeft !== undefined}>Envoyer</button>
+          placeholder={isObject ? "L'année… (ex. 1889)" : "L'année… (ex. 1994)"} inputMode="numeric" pattern="[0-9]*" autoComplete="off" enterKeyHint="send" maxLength={4} />
+        <button className="btn btn-primary btn-big" disabled={!text.trim() || pub.pausedLeft !== undefined}>Envoyer</button>
       </form>
-      {last?.v === 'non' && <small className="muted center">Il faut une année à 4 chiffres (ex. 1994).</small>}
+      {isObject && (
+        <button type="button" className={`btn bc-toggle ${bc ? 'on' : ''}`} aria-pressed={bc} onClick={() => setBc(!bc)}>
+          {bc ? '✔ av. J.-C. (avant Jésus-Christ)' : 'av. J.-C. ?'}
+        </button>
+      )}
+      {last?.v === 'non' && <small className="muted center">Il faut une année en chiffres (ex. 1994).</small>}
       {last?.v === 'trop-tard' && <small className="muted center">Trop tard</small>}
     </div>
   );
@@ -422,7 +430,7 @@ function YearMine({ pub, me }: { pub: PubState; me: string }) {
   return (
     <div className="year-mine">
       <div className={`my-result ${r.pts > 0 ? 'good fx-good' : 'bad fx-bad'}`}>{r.pts > 0 ? `✅ +${r.pts} pts` : '❌ Trop loin'}</div>
-      <div>Ta réponse : <b>{r.guess}</b> · {r.gap === 0 ? '🎯 pile !' : `à ${r.gap} an${r.gap > 1 ? 's' : ''}`}</div>
+      <div>Ta réponse : <b>{fmtYear(r.guess)}</b> · {r.gap === 0 ? '🎯 pile !' : `à ${r.gap} an${r.gap > 1 ? 's' : ''}`}</div>
     </div>
   );
 }

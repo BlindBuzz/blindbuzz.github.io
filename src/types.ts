@@ -1,7 +1,7 @@
 // ---------- Banque d'extraits (public/bank/bank.json) ----------
 
-/** Familles d'œuvres. Ajouter une famille = une entrée ici + une dans CATEGORIES (bank.ts). */
-export type Category = 'film' | 'serie' | 'dessin-anime' | 'anime' | 'jeu-video' | 'chanson' | 'tv' | 'autre';
+/** Familles d'œuvres. 'objet' (objets, inventions, monuments : pas de musique) n'existe qu'en TimeBuzz. Ajouter une famille = une entrée ici + une dans CATEGORIES (bank.ts). */
+export type Category = 'film' | 'serie' | 'dessin-anime' | 'anime' | 'jeu-video' | 'chanson' | 'tv' | 'objet' | 'autre';
 
 /** 1 = facile (tout le monde connaît), 2 = moyen, 3 = difficile (pour les connaisseurs) */
 export type Difficulty = 1 | 2 | 3;
@@ -18,7 +18,12 @@ export interface Track {
   baseDifficulty?: Difficulty;
   /** popularité réelle dans sa catégorie, 0 à 100 (écoutes Deezer / visites Wikipédia, tools/popularity.py) */
   popularity?: number;
+  /** Peut être négatif (avant J.-C.) pour les objets & monuments */
   year?: number;
+  /** Objets & monuments : ce qui est daté (« fin de construction », « premier vol »…) */
+  detail?: string;
+  /** Objets & monuments : fichier Wikimedia Commons de l'image (mention discrète sur la fiche) */
+  credit?: string;
   /** Titre du morceau (« Hakuna Matata ») et interprète / compositeur */
   song?: string;
   artist?: string;
@@ -28,7 +33,7 @@ export interface Track {
   /** Genres lisibles (« Horreur », « RPG »), calculés au chargement à partir de `tags` (src/genres.ts) */
   genres?: string[];
   /** Fichier audio de l'extrait, relatif à bank/ (ex. « audio/roi-lion.mp3 ») */
-  audio: string;
+  audio?: string;
   /** Volume relatif (0..1) pour que toutes les musiques sonnent aussi fort : multiplié au volume général (absent = 1) */
   gain?: number;
   /** Début de l'écoute dans le fichier, en secondes (0 par défaut) */

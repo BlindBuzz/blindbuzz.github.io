@@ -101,10 +101,29 @@ export function pickSpecial(o: PickOpts): SpecialKind | undefined {
   return kinds[Math.min(kinds.length - 1, Math.floor(rng() * kinds.length))];
 }
 
-/** TimeBuzz : l'année tapée (exactement 4 chiffres, espaces autour tolérés), sinon rien */
+/**
+ * TimeBuzz : l'année tapée, sinon rien. 1 à 4 chiffres (espaces autour tolérés) ; négative (avant J.-C.) avec « - » devant
+ * ou « av », « av. J.-C. », « avant JC » derrière ; « 0 » refusé.
+ */
 export function parseYear(text: string): number | undefined {
-  const s = text.trim();
-  return /^\d{4}$/.test(s) ? Number(s) : undefined;
+  const m = text.trim().toLowerCase().match(/^(-)?\s*(\d{1,4})\s*(av\.?(?:\s*j\.?\s*-?\s*c\.?)?|avant\s*j\.?\s*-?\s*c\.?)?$/);
+  if (!m) return undefined;
+  const n = Number(m[2]);
+  if (n === 0) return undefined;
+  return m[1] || m[3] ? -n : n;
+}
+
+/** Une année à montrer : « 1889 », ou « 2560 av. J.-C. » si elle est négative */
+export function fmtYear(y: number): string {
+  return y < 0 ? `${-y} av. J.-C.` : String(y);
+}
+
+/**
+ * Objets & monuments : plus la chose est ancienne, plus la fenêtre d'indulgence s'élargit
+ * (facteur = âge / 40 ans, au moins 1 : la Tour Eiffel ≈ ×3,4, la pyramide de Khéops ≈ ×115).
+ */
+export function ageFactor(year: number, nowYear: number = new Date().getFullYear()): number {
+  return Math.max(1, (nowYear - year) / 40);
 }
 
 /** TimeBuzz : fenêtre d'indulgence (en années) selon la difficulté de la musique : plus c'est difficile, plus on pardonne */
@@ -112,10 +131,11 @@ export const YEAR_WINDOW: Record<1 | 2 | 3, number> = { 1: 6, 2: 9, 3: 12 };
 
 /**
  * TimeBuzz : points d'une réponse. Année exacte = `max` ; au-delà de la fenêtre = 0 ; entre les deux, dégressif.
+ * `windowScale` élargit la fenêtre (objets anciens, voir `ageFactor`).
  * (Le multiplicateur de la manche spéciale s'applique ensuite avec `scaled`.)
  */
-export function yearPoints(guess: number, year: number, difficulty: 1 | 2 | 3, max: number): number {
-  const w = YEAR_WINDOW[difficulty] ?? YEAR_WINDOW[2];
+export function yearPoints(guess: number, year: number, difficulty: 1 | 2 | 3, max: number, windowScale = 1): number {
+  const w = (YEAR_WINDOW[difficulty] ?? YEAR_WINDOW[2]) * windowScale;
   const gap = Math.abs(guess - year);
   if (gap === 0) return max;
   if (gap >= w) return 0;

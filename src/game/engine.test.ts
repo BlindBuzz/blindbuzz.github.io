@@ -123,3 +123,53 @@ describe('moteur TimeBuzz', () => {
     expect(g.state.deadline).toBeLessThan(before);
   });
 });
+
+describe('moteur TimeBuzz : objets & monuments (sans musique)', () => {
+  const objet: Track = { id: 'pyramide', title: 'Pyramide de Khéops', detail: 'fin de construction', category: 'objet', difficulty: 1, year: -2560, credit: 'Pyramide.jpg' };
+  const eiffel: Track = { id: 'eiffel', title: 'Tour Eiffel', detail: 'fin de construction', category: 'objet', difficulty: 1, year: 1889 };
+  function makeObj(list: Track[]) {
+    const test: BlindTest = {
+      id: 't2', name: 'objets', trackIds: list.map((t) => t.id), createdAt: 0, updatedAt: 0,
+      settings: { ...DEFAULT_SETTINGS, target: 'annee', mode: 'ecrit', specials: false, finalTriple: false, maxPoints: 10 },
+    };
+    const g = new HostGame(test, new Map(list.map((t) => [t.id, t])), list, { pin: '654321', local: true, trackIds: test.trackIds });
+    for (const pid of ['p1', 'p2']) incoming({ t: 'hello', pid, name: pid, emoji: '🦊' });
+    return g;
+  }
+
+  it('la question passe de l\'intro à l\'écoute sans audio, avec le détail et sans l\'année', () => {
+    const g = makeObj([eiffel, objet]); games.push(g);
+    g.start();
+    expect(g.pub().phase).toBe('intro');
+    expect(g.pub().shown?.detail).toBe('fin de construction');
+    g.skip();
+    const p = g.pub();
+    expect(p.phase).toBe('listen');
+    expect(p.shown?.title).toBe('Tour Eiffel');
+    expect(p.shown).not.toHaveProperty('year');
+    g.skip();
+    expect(g.pub().phase).toBe('reveal');
+    expect(g.pub().card?.year).toBe(1889);
+    expect(g.pub().encore).toBeUndefined(); // pas de « Encore ! » sans musique
+  });
+
+  it('année négative acceptée, fenêtre élargie : Khéops à 300 ans près marque encore', () => {
+    const g = makeObj([objet]); games.push(g);
+    toListen(g);
+    guess('p1', '-2560', 1);
+    guess('p2', '2260 av. J.-C.', 1);
+    g.skip();
+    const res = g.pub().yearRes!;
+    expect(res.map((r) => [r.pid, r.guess, r.gap])).toEqual([['p1', -2560, 0], ['p2', -2260, 300]]);
+    expect(res[0].pts).toBe(10);
+    expect(res[1].pts).toBeGreaterThan(5);
+  });
+
+  it('Tour Eiffel : 10 ans d\'écart marquent, alors qu\'une musique facile à 10 ans ne marque pas', () => {
+    const g = makeObj([eiffel]); games.push(g);
+    toListen(g);
+    guess('p1', '1899', 1);
+    g.skip();
+    expect(g.pub().yearRes?.[0].pts).toBe(5);
+  });
+});

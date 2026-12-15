@@ -45,9 +45,9 @@ export function BankPage() {
       {open && (
         <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
           <div className="modal wide pop col">
-            <CardView card={{ title: open.title, category: open.category, difficulty: open.difficulty, year: open.year, song: open.song, artist: open.artist, cover: open.cover ? bankUrl(open.cover) : undefined }} big />
+            <CardView card={{ title: open.title, category: open.category, difficulty: open.difficulty, year: open.year, song: open.song, artist: open.artist, detail: open.detail, credit: open.credit, cover: open.cover ? bankUrl(open.cover) : undefined }} big />
             <div className="muted small">
-              <div>Identifiant : <code>{open.id}</code> · fichier <code>{open.audio}</code>{open.start ? ` à ${open.start} s` : ''}</div>
+              <div>Identifiant : <code>{open.id}</code>{open.audio ? <> · fichier <code>{open.audio}</code></> : ' · sans musique'}{open.start ? ` à ${open.start} s` : ''}</div>
               {open.aliases?.length ? <div>Réponses acceptées aussi : {open.aliases.join(', ')}</div> : null}
               {open.franchise && <div>Saga : {open.franchise}</div>}
               {open.genres?.length ? <div>Genres : {open.genres.join(', ')}</div> : null}

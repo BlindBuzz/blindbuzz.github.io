@@ -81,6 +81,14 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Pas de `pushResult` en TimeBuzz (n'apprend pas la difficulté). Test : `node tests/e2e.mjs --only=time`.
 - Années écrites de mémoire par les sous-agents : vérification `py -3 tools/check_years.py` (Wikidata / MusicBrainz) -> `.tmp/work/years-diff.txt`.
 - e2e : une page en arrière-plan ne joue pas les animations (fiche vide sur les captures) -> `bringToFront()` avant la capture.
+- **Catégorie « objet » (Objets & monuments), TimeBuzz seulement** : 688 objets, inventions, monuments, marques… (8 thèmes = tags :
+  quotidien, technologie, monuments, transports, sciences, marques, loisirs, mode ; `TIME_THEMES` dans themes.ts). Pas d'audio,
+  `detail` = ce qui est daté, années négatives = av. J.-C. (`parseYear`/`fmtYear`), fenêtre de points × `ageFactor` (max(1, âge/40)).
+  `matches()` les refuse sans `needYear` : BlindBuzz ne les voit jamais. Données : listes de sous-agents `.tmp/work/objets/*.json`
+  -> `py -3 tools/objets.py` (dates vérifiées Wikidata / article Wikipédia FR, image principale de l'article) -> `objets.json` ;
+  `objets-valides.txt` (doutes relus et gardés), `objets-refuses.txt`, `objets-sans-image.txt` (image qui montre l'année ou fausse) ;
+  build_bank (`add_objets`, après loudness) les ajoute à bank.json + covers. Test : `node tests/e2e.mjs --only=objets`.
+  Nouvelles images : relire une planche (une affiche avec la date donne la réponse !).
 
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`

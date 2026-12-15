@@ -16,6 +16,10 @@ export interface Card {
   year?: number;
   song?: string;
   artist?: string;
+  /** objets & monuments : ce qui est daté */
+  detail?: string;
+  /** objets & monuments : fichier Wikimedia Commons de l'image */
+  credit?: string;
   /** adresse complète de la jaquette */
   cover?: string;
 }

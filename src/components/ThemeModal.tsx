@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useBank } from '../bank';
 import { matches } from '../generate';
 import type { HostGame } from '../game/engine';
-import { MIN_THEME_TRACKS, THEMES, themeCount } from '../themes';
+import { MIN_THEME_TRACKS, THEMES, TIME_THEMES, themeCount } from '../themes';
 import { EMPTY_FILTERS } from '../storage';
 import { isTime, type Filters } from '../types';
 import { Modal } from './common';
@@ -23,8 +23,8 @@ export function ThemeModal({ game, onClose }: { game: HostGame; onClose: () => v
     return COUNTS.includes(n) ? n : 20;
   });
   const cards = useMemo<Card[]>(() => [
-    { id: 'tout', name: 'Tout mélangé', emoji: '🎲', colors: ['#868e96', '#343a40'] as [string, string], filters: yr ? { ...EMPTY_FILTERS, needYear: true } : EMPTY_FILTERS, n: yr ? tracks.filter((t) => matches(t, { ...EMPTY_FILTERS, needYear: true })).length : tracks.length },
-    ...THEMES.map((t) => {
+    { id: 'tout', name: 'Tout mélangé', emoji: '🎲', colors: ['#868e96', '#343a40'] as [string, string], filters: yr ? { ...EMPTY_FILTERS, needYear: true } : EMPTY_FILTERS, n: tracks.filter((t) => matches(t, yr ? { ...EMPTY_FILTERS, needYear: true } : EMPTY_FILTERS)).length },
+    ...(yr ? [...TIME_THEMES, ...THEMES] : THEMES).map((t) => {
       const filters = yr ? { ...t.filters, needYear: true } : t.filters;
       return { id: t.id, name: t.name, emoji: t.emoji, colors: t.colors, filters, n: themeCount({ ...t, filters }, tracks) };
     }).filter((c) => c.n >= MIN_THEME_TRACKS),

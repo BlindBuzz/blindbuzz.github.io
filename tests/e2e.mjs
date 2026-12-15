@@ -393,12 +393,83 @@ async function timeGame() {
   await ctx.close();
 }
 
+// ---------- TimeBuzz : objets & monuments (pas de musique) ----------
+async function timeObjectsGame() {
+  const ctx = await browser.createBrowserContext();
+  const host = await ctx.newPage();
+  watch(host, 'écran(objets)');
+  host.on('dialog', (d) => d.accept());
+  await host.setViewport({ width: 1366, height: 768 });
+  await host.goto(`${BASE}#/host`, { waitUntil: 'networkidle0' });
+  const bank = await host.evaluate(async () => (await (await fetch('bank/bank.json')).json()).tracks);
+  const objets = bank.filter((t) => t.category === 'objet' && t.year > 0);
+  if (objets.length < 2) {
+    console.log('[objets] SAUTÉ : pas encore d\'objets (category « objet ») dans la banque locale public/bank/bank.json');
+    await ctx.close();
+    return;
+  }
+  const ids = objets.slice(0, 2).map((t) => t.id);
+  const t1 = objets[0];
+  await host.evaluate((id, ids) => {
+    const now = Date.now();
+    localStorage.setItem('buzzik.tests', JSON.stringify([{ id, name: 'Test objets', trackIds: ids, createdAt: now, updatedAt: now,
+      settings: { target: 'annee', mode: 'ecrit', listenTime: 8, revealTime: 3, answerTime: 3, pointsRight: 2, pointsWrong: 0, typedScoring: 'rapidite', maxPoints: 10, showWrong: true, scoresEvery: 0, volume: 0.5, teams: 0, specials: false, finalTriple: true, gages: true } }]));
+  }, 'e2e-objets', ids);
+  await host.goto(`${BASE}#/run/e2e-objets`, { waitUntil: 'networkidle0' });
+  await wf(host, () => document.body.innerText.includes('Options de la partie'));
+  if (LOCAL) await host.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Mode test'))?.querySelector('input')?.click());
+  await clickText(host, 'Ouvrir la salle');
+  await host.waitForSelector('.lobby-pin b');
+  const pin = await host.$eval('.lobby-pin b', (e) => e.textContent);
+  console.log(`[objets] PIN ${pin}`);
+  const players = [];
+  for (const name of ['Alice', 'Bob']) {
+    const p = await ctx.newPage();
+    watch(p, name);
+    await p.setViewport({ width: 390, height: 800 });
+    await p.goto(`${BASE}#/j/${pin}${LOCAL ? '?l=1' : ''}`, { waitUntil: 'networkidle0' });
+    await p.waitForSelector('.name-input');
+    await p.focus('.name-input');
+    await p.keyboard.down('Control'); await p.keyboard.press('KeyA'); await p.keyboard.up('Control');
+    await p.keyboard.press('Backspace');
+    await p.type('.name-input', name);
+    await clickText(p, "C'est parti");
+    players.push(p);
+  }
+  const [A, B] = players;
+  await wf(host, () => document.querySelectorAll('.lobby-player').length === 2);
+  await host.bringToFront();
+  await clickText(host, 'Lancer le blind test');
+  await wf(host, () => document.querySelector('.stage-count')?.textContent.includes('Question'));
+  await waitPhase(A, 'listen');
+  await wf(host, () => !!document.querySelector('.shown-zone .work-title'));
+  await wf(A, () => !!document.querySelector('.type-input') && !!document.querySelector('.bc-toggle'));
+  if (await host.evaluate(() => document.body.innerText.includes('audio introuvable') || document.body.innerText.includes('Ça charge'))) throw new Error("Pas d'audio : aucun message de chargement ni d'erreur attendu");
+  await host.bringToFront(); await new Promise((r) => setTimeout(r, 2200));
+  await shot(host, 'time-objets-1-ecoute');
+  await shot(A, 'time-objets-1-tel-ecoute');
+  await A.type('.type-input', String(t1.year));
+  await A.keyboard.press('Enter');
+  await wf(A, () => document.body.innerText.includes('Réponse enregistrée'));
+  await B.type('.type-input', String(t1.year + 5));
+  await B.keyboard.press('Enter');
+  await waitPhase(host, 'reveal');
+  await wf(host, () => document.querySelectorAll('.year-row').length === 2);
+  await host.bringToFront(); await new Promise((r) => setTimeout(r, 2200));
+  await shot(host, 'time-objets-2-fiche');
+  const pts = await host.$$eval('.year-row .yr-pts', (els) => els.map((e) => Number(e.textContent.replace('+', ''))));
+  console.log('[objets] points (Alice, Bob)', pts);
+  if (!(pts[0] > pts[1] && pts[1] > 0)) throw new Error(`Alice (année exacte) devrait avoir plus que Bob (+5 ans), tous deux > 0 : ${pts}`);
+  await ctx.close();
+}
+
 try {
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
   if (!only || only === 'buzzer') await game('buzzer');
   if (!only || only === 'ecrit') await game('ecrit');
   if (!only || only === 'equipes') await teamsGame();
   if (!only || only === 'time') await timeGame();
+  if (!only || only === 'time' || only === 'objets') await timeObjectsGame();
 } catch (e) {
   console.error('ÉCHEC', e.message);
   process.exitCode = 1;

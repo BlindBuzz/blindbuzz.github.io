@@ -50,19 +50,19 @@ def wiki_info(titles):
         })
         d = get(f'https://fr.wikipedia.org/w/api.php?{q}') or {}
         qd = d.get('query', {})
-        back = {}
-        for n in qd.get('normalized', []) + qd.get('redirects', []):
-            back[n['to']] = back.get(n['from'], n['from'])
+        fwd = {n['from']: n['to'] for n in qd.get('normalized', []) + qd.get('redirects', [])}
+        pages = {}
         for p in qd.get('pages', {}).values():
             if 'missing' in p:
                 continue
-            info = {'qid': p.get('pageprops', {}).get('wikibase_item'), 'extract': p.get('extract', ''),
-                    'image': p.get('pageimage'), 'thumb': p.get('thumbnail', {}).get('source'), 'page': p['title']}
-            t = p['title']
-            out[t] = info
-            for src, dst in back.items():
-                if dst == t or back.get(dst) == t:
-                    out[src] = info
+            pages[p['title']] = {'qid': p.get('pageprops', {}).get('wikibase_item'), 'extract': p.get('extract', ''),
+                                 'image': p.get('pageimage'), 'thumb': p.get('thumbnail', {}).get('source'), 'page': p['title']}
+        for t in chunk:
+            x, n = t, 0
+            while x in fwd and n < 5:
+                x, n = fwd[x], n + 1
+            if x in pages:
+                out[t] = pages[x]
         time.sleep(0.3)
     return out
 
@@ -91,6 +91,28 @@ def in_text(year, text):
         n = str(-year)
         return bool(re.search(rf'\b{n}\b[^.]{{0,25}}(av\.|avant)', text))
     return bool(re.search(rf'(?<![\d-]){year}(?!\d)', text))
+
+
+STOP = {'premier', 'première', 'premiers', 'premières', 'invention', 'création', 'brevet', 'lancement', 'construction',
+        'commercialisation', 'édition', 'ouverture', 'inauguration', 'mise', 'service', 'France', 'moderne', 'publique'}
+
+
+def full_extract(title):
+    q = urllib.parse.urlencode({'action': 'query', 'format': 'json', 'redirects': 1, 'titles': title,
+                                'prop': 'extracts', 'explaintext': 1})
+    d = get(f'https://fr.wikipedia.org/w/api.php?{q}') or {}
+    for p in d.get('query', {}).get('pages', {}).values():
+        return p.get('extract', '') or ''
+    return ''
+
+
+def in_sentence(year, text, item):
+    """l'année figure dans une phrase de l'article qui parle aussi de l'élément (un mot de son nom ou de « what »)"""
+    words = {w.lower() for w in re.findall(r"[\wÀ-ÿ'-]{5,}", item['name'] + ' ' + item['what']) if w not in STOP}
+    for sent in re.split(r'(?<=[.!?])\s+|\n+', text):
+        if in_text(year, sent) and any(w in sent.lower() for w in words):
+            return True
+    return False
 
 
 def save_image(url, dest):
@@ -131,6 +153,21 @@ def main():
     print(f'{len(items)} éléments')
 
     info = wiki_info(sorted({it['wiki'] for it in items}))
+    # titre introuvable : on cherche l'article par le titre proposé, puis par le nom
+    found = {}
+    for it in items:
+        if it['wiki'] in info or it['wiki'] in found:
+            continue
+        for qtext in (it['wiki'], it['name']):
+            q = urllib.parse.urlencode({'action': 'query', 'format': 'json', 'list': 'search', 'srsearch': qtext, 'srlimit': 1})
+            hits = (get(f'https://fr.wikipedia.org/w/api.php?{q}') or {}).get('query', {}).get('search', [])
+            if hits:
+                found[it['wiki']] = hits[0]['title']
+                break
+    extra = wiki_info(sorted(set(found.values())))
+    for asked, real in found.items():
+        if real in extra:
+            info[asked] = extra[real]
     years = qid_years([v['qid'] for v in info.values()])
     lines = []
     for it in items:
@@ -147,6 +184,8 @@ def main():
                 it['check'] = 'wikidata'
             elif in_text(y, w['extract']):
                 it['check'] = 'texte'
+            elif in_sentence(y, full_extract(w['page']), it):
+                it['check'] = 'article'
             else:
                 it['check'] = 'doute'
                 it['why'] = f'wikidata {wy}'

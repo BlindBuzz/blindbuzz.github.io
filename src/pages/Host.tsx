@@ -10,7 +10,7 @@ import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { ThemeModal } from '../components/ThemeModal';
 import { HostGame, type HostView } from '../game/engine';
-import { FLASH_MS, RAPIDE_RATE, TEAMS } from '../game/rules';
+import { FLASH_MS, fmtYear, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
 import { getGages, resetGages, setGages } from '../gages';
 import type { PubGage, PubPlayer, PubState } from '../net/protocol';
@@ -151,6 +151,8 @@ function Stage({ game }: { game: HostGame }) {
   useEffect(() => {
     const p = player.current!;
     if (!phase) return;
+    // objets & monuments : pas de musique (ni chargement, ni message d'erreur audio)
+    if (!url) { p.stop(0); setAudioState('paused'); if (nextUrl) p.preload(nextUrl); return; }
     if (phase === 'intro' || phase === 'listen' || phase === 'buzz' || phase === 'reveal') {
       // volume réel = volume général × gain de l'extrait ; musique accélérée = vitesse ×1,35 (hauteur modifiée)
       p.load(url, v?.track?.start ?? 0, v?.track?.gain ?? 1);
@@ -166,6 +168,10 @@ function Stage({ game }: { game: HostGame }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, paused, url, v?.s.roundId]);
+
+  // l'image de la question suivante se charge pendant la fiche (objets & monuments, pochettes)
+  const nextCover = v?.nextTrack?.cover ? bankUrl(v.nextTrack.cover) : '';
+  useEffect(() => { if (nextCover) new Image().src = nextCover; }, [nextCover]);
 
   // vote « Encore ! » gagné : l'extrait ne reboucle plus, il va jusqu'au bout et l'animateur-moteur repousse la fin de la fiche
   const encoreReached = !!v?.pub.encore?.reached;
@@ -230,7 +236,7 @@ function Stage({ game }: { game: HostGame }) {
       <header className="stage-top">
         <div className="logo">{pub.target === 'annee' ? 'Time' : 'Blind'}<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
-        {inGame && <div className="stage-count">Musique <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
+        {inGame && <div className="stage-count">{pub.target === 'annee' ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
         <div className="stage-pin" title={joinUrl}>
           {inGame && <QR text={joinUrl} size={54} />}
@@ -251,7 +257,7 @@ function Stage({ game }: { game: HostGame }) {
         <div className="phase-view" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
           {pub.phase === 'lobby' && <Lobby pub={pub} joinUrl={joinUrl} game={game} />}
           {pub.phase === 'intro' && <Intro pub={pub} />}
-          {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={audioState} />}
+          {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={v.track?.audio ? audioState : 'silent'} />}
           {pub.phase === 'reveal' && <Reveal pub={pub} onReport={v.track ? openReport : undefined} />}
           {pub.phase === 'scores' && <Scores pub={pub} />}
           {pub.phase === 'end' && <End pub={pub} game={game} />}
@@ -370,7 +376,7 @@ function Intro({ pub }: { pub: PubState }) {
   return (
     <div className="intro">
       <div className="intro-flash" aria-hidden />
-      <div className="intro-label slide-in">Musique</div>
+      <div className="intro-label slide-in">{pub.target === 'annee' ? 'Question' : 'Musique'}</div>
       <div className={`intro-num drop-big ${pub.special ? 'with-special' : ''}`}>{pub.idx + 1}</div>
       {pub.total > 0 && <div className="intro-of">sur {pub.total}</div>}
       {pub.special && <SpecialBanner kind={pub.special} pub={pub} />}
@@ -521,7 +527,7 @@ function YearResults({ pub }: { pub: PubState }) {
         return (
           <div key={r.pid} className={`year-row slide-up ${r.gap === 0 ? 'exact' : ''} ${r.pts === 0 ? 'zero' : ''}`}>
             <span>{p?.emoji} {p?.name}</span>
-            <span className="yr-guess">{r.guess}</span>
+            <span className="yr-guess">{fmtYear(r.guess)}</span>
             <span className="yr-gap">{r.gap === 0 ? '🎯 pile !' : `à ${r.gap} an${r.gap > 1 ? 's' : ''}`}</span>
             <b className="yr-pts">+{r.pts}</b>
           </div>

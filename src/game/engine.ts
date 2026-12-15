@@ -9,7 +9,7 @@ import { openTransport, type NetStatus, type Transport } from '../net/transport'
 import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
 import { DEFAULT_SETTINGS, isTime, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
-import { artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
+import { ageFactor, artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -175,13 +175,13 @@ export class HostGame {
 
   private card(t?: Track): Card | undefined {
     if (!t) return undefined;
-    return { title: t.title, category: t.category, difficulty: t.difficulty, year: t.year, song: t.song, artist: t.artist, cover: t.cover ? bankUrl(t.cover) : undefined };
+    return { title: t.title, category: t.category, difficulty: t.difficulty, year: t.year, song: t.song, artist: t.artist, detail: t.detail, credit: t.credit, cover: t.cover ? bankUrl(t.cover) : undefined };
   }
 
   /** TimeBuzz : la fiche de l'œuvre sans l'année ni la difficulté */
   private shown(t?: Track): ShownCard | undefined {
     if (!t) return undefined;
-    return { title: t.title, category: t.category, song: t.song, artist: t.artist, cover: t.cover ? bankUrl(t.cover) : undefined };
+    return { title: t.title, category: t.category, song: t.song, artist: t.artist, detail: t.detail, credit: t.credit, cover: t.cover ? bankUrl(t.cover) : undefined };
   }
 
   private ranked() {
@@ -231,7 +231,7 @@ export class HostGame {
   /** vote « Encore ! » : seulement pendant la fiche */
   private encorePub(): PubEncore | undefined {
     const s = this.s;
-    if (s.phase !== 'reveal') return undefined;
+    if (s.phase !== 'reveal' || !this.track()?.audio) return undefined; // pas de musique (objet) : pas de « Encore ! »
     const now = Date.now();
     const online = s.players.filter((p) => now - p.lastSeen < ONLINE_MS).map((p) => p.pid);
     const votes = (s.encore ?? []).filter((pid) => s.players.some((p) => p.pid === pid));
@@ -354,7 +354,7 @@ export class HostGame {
   private reveal(skipped = false) {
     this.s.buzzer = undefined;
     const t = this.track();
-    if (t && isTime(this.cfg) && t.year) this.scoreYears(t.year, t.difficulty);
+    if (t && isTime(this.cfg) && t.year) this.scoreYears(t);
     if (t) {
       this.s.history.push({
         trackId: t.id, category: t.category, found: [...this.s.found],
@@ -374,11 +374,13 @@ export class HostGame {
   }
 
   /** TimeBuzz : points de chacun selon l'écart avec la vraie année (calculés à la révélation) */
-  private scoreYears(year: number, difficulty: Track['difficulty']) {
+  private scoreYears(t: Track) {
     const s = this.s;
+    const year = t.year!;
+    const scale = t.category === 'objet' ? ageFactor(year) : 1; // objet ancien = fenêtre plus large
     const res = (s.guesses ?? [])
       .filter((g) => s.players.some((p) => p.pid === g.pid))
-      .map((g) => ({ pid: g.pid, guess: g.year, gap: Math.abs(g.year - year), pts: scaled(yearPoints(g.year, year, difficulty, this.settings.maxPoints), s.special), ms: g.ms }))
+      .map((g) => ({ pid: g.pid, guess: g.year, gap: Math.abs(g.year - year), pts: scaled(yearPoints(g.year, year, t.difficulty, this.settings.maxPoints, scale), s.special), ms: g.ms }))
       .sort((a, b) => a.gap - b.gap || a.ms - b.ms);
     for (const r of res) {
       const p = s.players.find((x) => x.pid === r.pid);

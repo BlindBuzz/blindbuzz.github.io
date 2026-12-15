@@ -123,6 +123,55 @@ describe('jamais deux fois la même œuvre', () => {
   });
 });
 
+describe('objets & monuments (TimeBuzz seulement)', () => {
+  const O = (id: string, tag: string, difficulty: 1 | 2 | 3, year: number): Track => ({ id, title: `Objet ${id}`, category: 'objet', difficulty, year, tags: [tag], audio: undefined });
+  const ob: Track[] = [O('eiffel', 'monuments', 3, 1889), O('louvre', 'monuments', 1, 1793), O('stylo', 'quotidien', 3, 1938), O('puce', 'technologie', 3, 1971), O('vapeur', 'sciences', 2, 1712), O('velo', 'transports', 2, 1817), O('lego', 'loisirs', 1, 1949), O('jean', 'mode', 1, 1873), O('coca', 'marques', 1, 1886)];
+  const mixed = [...ob, ...bank];
+  const none = { categories: [], difficulties: [], keywords: [] };
+  it('BlindBuzz ne voit jamais un objet, même en le demandant', () => {
+    expect(matches(ob[0], none)).toBe(false);
+    expect(matches(ob[0], { ...none, categories: ['objet'] })).toBe(false);
+    expect(pickTracks(mixed, none, 50).tracks.some((t) => t.category === 'objet')).toBe(false);
+  });
+  it('TimeBuzz (needYear) les voit, avec le reste', () => {
+    expect(matches(ob[0], { ...none, needYear: true })).toBe(true);
+    expect(matches(ob[0], { ...none, categories: ['objet'], needYear: true })).toBe(true);
+    expect(matches(bank[0], { ...none, categories: ['objet'], needYear: true })).toBe(false);
+    expect(pickTracks(mixed, { ...none, needYear: true }, 50).tracks.some((t) => t.category === 'objet')).toBe(true);
+  });
+  it('« monuments difficile » : seulement les monuments difficiles', () => {
+    const r = parseRequest('monuments difficile', mixed);
+    expect(r.filters.difficulties).toEqual([3]);
+    const got = mixed.filter((t) => matches(t, { ...r.filters, needYear: true }));
+    expect(got.map((t) => t.id)).toEqual(['eiffel']);
+    expect(mixed.filter((t) => matches(t, r.filters))).toEqual([]); // BlindBuzz : rien
+  });
+  it('« objets » et « timeline » = toute la catégorie', () => {
+    for (const q of ['objets', 'une timeline de 5 questions']) {
+      const r = parseRequest(q, mixed);
+      expect(r.filters.categories).toEqual(['objet']);
+      expect(mixed.filter((t) => matches(t, { ...r.filters, needYear: true }))).toHaveLength(ob.length);
+    }
+  });
+  it('« inventions » = quotidien + technologie + sciences', () => {
+    const r = parseRequest('inventions', mixed);
+    expect(mixed.filter((t) => matches(t, { ...r.filters, needYear: true })).map((t) => t.id).sort()).toEqual(['puce', 'stylo', 'vapeur']);
+  });
+  it('mots-thèmes : transports, marques, loisirs / jouets / sports, mode, sciences et découvertes', () => {
+    const ids = (q: string) => mixed.filter((t) => matches(t, { ...parseRequest(q, mixed).filters, needYear: true })).map((t) => t.id).sort();
+    expect(ids('transports')).toEqual(['velo']);
+    expect(ids('marques')).toEqual(['coca']);
+    expect(ids('loisirs')).toEqual(['lego']);
+    expect(ids('jouets')).toEqual(['lego']);
+    expect(ids('sports')).toEqual(['lego']);
+    expect(ids('mode')).toEqual(['jean']);
+    expect(ids('découvertes')).toEqual(['vapeur']);
+    expect(ids('sciences')).toEqual(['vapeur']);
+    expect(ids('technologie')).toEqual(['puce']);
+    expect(ids('quotidien')).toEqual(['stylo']);
+  });
+});
+
 describe('needYear (TimeBuzz)', () => {
   const yb: Track[] = [T('avec1', { year: 1994 }), T('avec2', { title: 'avec2', year: 2001 }), T('sans', { title: 'sans' })];
   const f = { categories: [], difficulties: [], keywords: [] };

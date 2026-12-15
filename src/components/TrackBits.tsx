@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { bankUrl, CATEGORIES, CATEGORY_LIST, DIFFICULTIES, normalize } from '../bank';
+import { fmtYear } from '../game/rules';
 import type { Category, Difficulty, Track } from '../types';
 
 // ---------- écoute d'un extrait dans l'éditeur / la banque (un seul à la fois) ----------
@@ -9,6 +10,7 @@ const subs = new Set<(id: string) => void>();
 function setPreview(id: string) { previewId = id; subs.forEach((f) => f(id)); }
 
 export function togglePreview(t: Track) {
+  if (!t.audio) return; // objets & monuments : pas de musique
   if (previewEl && previewId === t.id) { previewEl.pause(); setPreview(''); return; }
   previewEl?.pause();
   previewEl = new Audio(bankUrl(t.audio));
@@ -32,15 +34,15 @@ export function TrackRow({ t, playing, children, dim, index }: { t: Track; playi
   return (
     <div className={`track-row ${dim ? 'dim' : ''}`} style={{ ['--cat' as string]: cat.color }}>
       {index !== undefined && <span className="tr-idx">{index + 1}</span>}
-      <button className={`tr-play ${playing ? 'on' : ''}`} onClick={() => togglePreview(t)} title="Écouter l'extrait">{playing ? '■' : '▶'}</button>
+      {t.audio ? <button className={`tr-play ${playing ? 'on' : ''}`} onClick={() => togglePreview(t)} title="Écouter l'extrait">{playing ? '■' : '▶'}</button> : <span className="tr-play" aria-hidden style={{ visibility: 'hidden' }} />}
       <div className="tr-cover">{t.cover ? <img src={bankUrl(t.cover)} alt="" loading="lazy" /> : <span>{cat.emoji}</span>}</div>
       <div className="tr-main">
         <div className="tr-title">
-          {t.title}{t.year ? <small> · {t.year}</small> : null}
+          {t.title}{t.year ? <small> · {fmtYear(t.year)}</small> : null}
           {t.themes && t.themes > 1 ? <span className="mini-badge" title="Plusieurs morceaux différents de cette œuvre sont dans la banque">🎼 {t.themes} thèmes</span> : null}
           {t.check ? <span className="mini-badge warn-badge" title="Titre reconnu sans être lu à l'écran : à vérifier">à vérifier</span> : null}
         </div>
-        <div className="tr-sub">{cat.emoji} {cat.label}{t.song ? ` · ♪ ${t.song}` : ''}{t.artist ? ` — ${t.artist}` : ''}{t.demo ? ' · démo' : ''}</div>
+        <div className="tr-sub">{cat.emoji} {cat.label}{t.detail ? ` · ${t.detail}` : ''}{t.song ? ` · ♪ ${t.song}` : ''}{t.artist ? ` — ${t.artist}` : ''}{t.demo ? ' · démo' : ''}</div>
         {t.genres?.length ? <div className="tr-genres">{t.genres.slice(0, 3).map((g) => <span key={g} className="genre-tag">{g}</span>)}</div> : null}
       </div>
       <span className="stars small" title={DIFFICULTIES[t.difficulty].label}>{DIFFICULTIES[t.difficulty].stars}</span>

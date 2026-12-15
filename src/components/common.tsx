@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { CATEGORIES, DIFFICULTIES } from '../bank';
 import type { Card } from '../net/protocol';
+import { fmtYear } from '../game/rules';
 import type { Difficulty } from '../types';
 import { PALETTE, Typewriter, useCountUp, useParticleBudget } from './fx';
 
@@ -126,10 +127,12 @@ export function CardView({ card, big, yearBig, compact }: { card: Omit<Card, 'di
           {card.difficulty && <span className="stars" title={DIFFICULTIES[card.difficulty]?.label}>{DIFFICULTIES[card.difficulty]?.stars}</span>}
         </div>
         <h2 className="work-title">{big ? <Typewriter text={card.title} delay={750} /> : card.title}</h2>
-        {card.year && <div className={`work-year ${yearBig ? 'year-huge' : ''}`}>{card.year}</div>}
-        {(card.song || card.artist) && (
+        {card.detail && <div className="work-detail">{card.detail}</div>}
+        {card.year !== undefined && <div className={`work-year ${yearBig ? 'year-huge' : ''} ${fmtYear(card.year).length > 6 ? 'long' : ''}`}>{fmtYear(card.year)}</div>}
+        {!card.detail && (card.song || card.artist) && (
           <div className="work-song">♪ {card.song}{card.song && card.artist ? ' — ' : ''}{card.artist}</div>
         )}
+        {card.credit && card.cover && <div className="work-credit">Image : Wikimedia Commons</div>}
       </div>
     </div>
   );

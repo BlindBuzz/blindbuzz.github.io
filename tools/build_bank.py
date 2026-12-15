@@ -400,6 +400,7 @@ def main():
         (BANK / 'bank.json').write_text(json.dumps({'version': 1, 'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'tracks': tracks}, ensure_ascii=False, indent=1), encoding='utf-8')
         import loudness  # volume égalisé (gain dans bank.json, extraits trop faibles remontés)
         loudness.run()
+        add_objets()
 
     cats = {}
     for t in tracks:
@@ -412,6 +413,40 @@ def main():
     print('\n'.join(head))
     print(f'extraits avec un blanc retiré au milieu : {gap_n}')
     print(f'rapport : {WORK / "fusion.txt"}')
+
+
+def add_objets():
+    """TimeBuzz : catégorie « objet » (objets, inventions, monuments…) sans musique, venue de tools/objets.py.
+    Gardés : date confirmée (Wikidata, intro ou phrase de l'article) ou id listé dans .tmp/work/objets/objets-valides.txt ;
+    écartés : ids listés dans .tmp/work/objets/objets-refuses.txt ; image retirée (montre l'année…) : objets-sans-image.txt. Ajoutés après loudness (pas de fichier audio)."""
+    src = WORK / 'objets' / 'objets.json'
+    if not src.exists():
+        return
+    def ids(name):
+        f = WORK / 'objets' / name
+        return {l.split()[0] for l in f.read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')} if f.exists() else set()
+    ok, ko, noimg = ids('objets-valides.txt'), ids('objets-refuses.txt'), ids('objets-sans-image.txt')
+    bank = json.loads((BANK / 'bank.json').read_text(encoding='utf-8'))
+    tracks = [t for t in bank['tracks'] if t['category'] != 'objet']
+    n = 0
+    for it in json.loads(src.read_text(encoding='utf-8')):
+        if it['id'] in ko or (it.get('check') == 'doute' and it['id'] not in ok):
+            continue
+        t = {'id': it['id'], 'title': it['name'], 'detail': it['what'], 'category': 'objet',
+             'difficulty': int(it.get('difficulty') or 2), 'year': int(it['year']), 'tags': [it['theme']]}
+        img = WORK / 'objets' / 'img' / f"{it['id']}.jpg"
+        if img.exists() and it['id'] not in noimg:
+            dest = BANK / 'covers' / img.name
+            if not dest.exists() or dest.read_bytes() != img.read_bytes():
+                shutil.copyfile(img, dest)
+            t['cover'] = f'covers/{img.name}'
+            if it.get('credit'):
+                t['credit'] = it['credit']
+        tracks.append(t)
+        n += 1
+    bank['tracks'] = tracks
+    (BANK / 'bank.json').write_text(json.dumps(bank, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'objets TimeBuzz : {n} ajoutés')
 
 
 if __name__ == '__main__':

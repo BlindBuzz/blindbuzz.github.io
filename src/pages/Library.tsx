@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { filtersFor, setApp, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
-import { MIN_THEME_TRACKS, THEMES, themeCount, type Theme } from '../themes';
+import { MIN_THEME_TRACKS, THEMES, TIME_THEMES, themeCount, type Theme } from '../themes';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
 import { cssVars, tilt } from '../components/fx';
 import { TrackRow, usePreviewId } from '../components/TrackBits';
@@ -131,8 +131,8 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
   const pickMode = (m: GameMode) => { setMode(m); localStorage.setItem(KEY_MODE, m); };
 
   const themes = useMemo(
-    () => THEMES.map((t) => ({ theme: t, n: themeCount({ ...t, filters: filtersFor(t.filters, app) }, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
-    [tracks, app],
+    () => (time ? [...TIME_THEMES, ...THEMES] : THEMES).map((t) => ({ theme: t, n: themeCount({ ...t, filters: filtersFor(t.filters, app) }, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
+    [tracks, app, time],
   );
 
   const settings = () => {

@@ -25,7 +25,16 @@ const CAT_WORDS: [RegExp, Category][] = [
   [/\b(jeux? videos?|jeux(?! tv| televises?)|jv|gaming|video ?games?|retro ?gaming)\b/, 'jeu-video'],
   [/\b(chansons?|tubes?|hits?|musiques? actuelles?)\b/, 'chanson'],
   [/\b(generiques? tv|emissions?|television|jeux tv|jeux televises?)\b/, 'tv'],
+  // objets & monuments : TimeBuzz seulement (matches() les écarte sans `needYear`)
+  [/\b(objets?|timeline)\b/, 'objet'],
 ];
+
+/** Mots de TimeBuzz qui visent un thème d'objets (tag) alors que le mot n'est pas le tag : « inventions » = quotidien + technologie + sciences… */
+const OBJECT_ALIASES: Record<string, string[]> = {
+  invention: ['quotidien', 'technologie', 'sciences'], decouverte: ['sciences'],
+  jouet: ['loisirs'], loisir: ['loisirs'], sport: ['loisirs'],
+};
+const aliasKey = (w: string) => w.replace(/s$/, '');
 
 const STOP = new Set(('blind test tests un une des de du le la les et ou avec sans pour sur que qui je veux voudrais fais fait genere generer cree creer moi nous '
   + 'facile faciles simple simples moyen moyens normal difficile difficiles dur durs hard expert experts compliques complique hardcore tres trop assez '
@@ -125,12 +134,14 @@ function keywordGroups(words: string[], hay: string[]): string[][] {
   let linked = false;
   for (let w of words) {
     if (LINK.has(w)) { linked = true; continue; }
+    // « inventions », « sports », « jouets » : on ajoute les thèmes d'objets correspondants (s'ils existent dans la banque)
+    const extra = (OBJECT_ALIASES[aliasKey(w)] ?? []).filter((a) => isKeyword(a, hay));
     const k = kwForm(w, hay);
-    if (!k) continue;
-    w = k;
+    if (!k && !extra.length) continue;
+    const forms = [...new Set([...(k ? [k] : []), ...extra])];
     const last = groups[groups.length - 1];
-    if (last && linked) { if (!last.includes(w)) last.push(w); }
-    else if (!groups.some((g) => g.includes(w))) groups.push([w]);
+    if (last && linked) { for (const f of forms) if (!last.includes(f)) last.push(f); }
+    else if (!groups.some((g) => forms.every((f) => g.includes(f)))) groups.push(forms);
     linked = false;
   }
   return groups;
@@ -204,6 +215,8 @@ export function describe(f: Filters, count: number): string {
 }
 
 export function matches(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean } = {}): boolean {
+  // les objets & monuments n'existent qu'en TimeBuzz (`needYear`) : BlindBuzz ne les voit jamais
+  if (t.category === 'objet' && !f.needYear) return false;
   if (f.categories.length && !f.categories.includes(t.category)) return false;
   if (f.excludeCategories?.includes(t.category)) return false;
   if (f.exclude?.length || f.groups?.length) {
