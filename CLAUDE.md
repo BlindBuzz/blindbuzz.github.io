@@ -1,4 +1,9 @@
-# Buzzik — notes pour Claude
+# BlindBuzz (ex-Buzzik) — notes pour Claude
+
+**Adresse** : https://blindbuzz.github.io/ (dépôt `BlindBuzz/blindbuzz.github.io`, organisation créée par Gabin le 15/12/2026,
+déploiement à chaque push). L'ancienne adresse gab1point0.github.io/buzzik = dépôt `Gab1point0/buzzik` (copie de
+`tools/ancienne-adresse/index.html`) qui redirige en emportant les données du navigateur (`#import=`, lu par `src/migrate.ts`).
+Les noms internes restent « buzzik » (clés localStorage `buzzik.*`, bucket, fonction `buzzik-bank`, canal temps réel) : ne pas les changer.
 
 Blind test en direct entre amis (nom provisoire « Buzzik »), même principe que Ouizz (`../Ouizz`) : un **grand écran**
 (PC/TV, il joue la musique) + les **téléphones** des joueurs (QR code → `#/j/<PIN>`). Interface en français.
