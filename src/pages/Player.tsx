@@ -33,6 +33,7 @@ export function JoinPage() {
         <input className="input pin-input" inputMode="numeric" maxLength={6} placeholder="PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
         <button className="btn btn-primary btn-big" disabled={pin.length !== 6} onClick={() => go(`/j/${pin}`)}>Continuer</button>
         <a className="small muted center" href="#/host">Je suis l'animateur →</a>
+        <a className="small muted center" href="#/apero">🍻 Mini-jeux ApéroBuzz →</a>
       </div>
     </div>
   );

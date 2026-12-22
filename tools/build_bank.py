@@ -401,6 +401,8 @@ def main():
         import loudness  # volume égalisé (gain dans bank.json, extraits trop faibles remontés)
         loudness.run()
         add_objets()
+        import apero  # questions d'ApéroBuzz (privées)
+        apero.run()
 
     cats = {}
     for t in tracks:

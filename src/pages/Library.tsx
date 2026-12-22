@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { filtersFor, setApp, settingsFor, useApp } from '../appMode';
+import { filtersFor, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
 import { familiesFor } from '../themes';
+import { AppSwitch } from '../components/AppSwitch';
 import { ThemeBrowser } from '../components/ThemeBrowser';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
 import { cssVars, tilt } from '../components/fx';
@@ -26,10 +27,7 @@ export function Nav({ active }: { active: 'tests' | 'bank' }) {
   return (
     <div className="toolbar">
       <a className="logo" href="#/host">{app === 'time' ? 'Time' : 'Blind'}<b>Buzz</b></a>
-      <button className="btn btn-sm app-switch" onClick={() => setApp(app === 'time' ? 'blind' : 'time')}
-        title={app === 'time' ? 'Passer à BlindBuzz : on cherche le titre de la musique' : "Passer à TimeBuzz : on cherche l'année de sortie"}>
-        {app === 'time' ? '🎵 BlindBuzz' : '⏱️ TimeBuzz'} ⇄
-      </button>
+      <AppSwitch />
       <button className={`btn btn-ghost ${active === 'tests' ? 'active' : ''}`} onClick={() => go('/host')}>🎵 Mes blind tests</button>
       <button className={`btn btn-ghost ${active === 'bank' ? 'active' : ''}`} onClick={() => go('/banque')}>📚 Banque{bank ? ` (${bank.tracks.length})` : ''}</button>
       <span className="spacer" />

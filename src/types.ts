@@ -1,3 +1,5 @@
+import type { Contenu } from './apero/contenu';
+
 // ---------- Banque d'extraits (public/bank/bank.json) ----------
 
 /** Familles d'œuvres. 'objet' (objets, inventions, monuments : pas de musique) n'existe qu'en TimeBuzz. Ajouter une famille = une entrée ici + une dans CATEGORIES (bank.ts). */
@@ -62,6 +64,8 @@ export interface Bank {
   version: 1;
   updated?: string;
   tracks: Track[];
+  /** questions d'ApéroBuzz (privées, comme les musiques) */
+  apero?: Contenu;
 }
 
 // ---------- Blind tests construits (stockés dans le navigateur de l'animateur) ----------

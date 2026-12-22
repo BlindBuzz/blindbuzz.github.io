@@ -44,7 +44,7 @@ export function setCode(c: string) { try { if (c) localStorage.setItem(CODE_KEY,
 
 const tidy = (b: Partial<Bank>): Bank => {
   const stats = localStats();
-  return { version: 1, updated: b.updated, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
+  return { version: 1, updated: b.updated, apero: b.apero, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
     ...t, genres: genresOf(t), baseDifficulty: t.difficulty, difficulty: playedDifficulty(t.difficulty, stats[t.id]),
   })) : [] };
 };

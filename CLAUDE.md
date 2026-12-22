@@ -99,6 +99,17 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Affichage `components/ThemeBrowser.tsx` (accueil + « Changer de thème ») : une rangée qui défile par famille, puces de familles, « Tout voir », recherche.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
 
+## ApéroBuzz (23/12/2026, demande de Gabin : 3e onglet, mini-jeux de soirée)
+20 mini-jeux sur UN SEUL écran partagé (`#/apero`, `#/apero/<jeu>`), sans salle ni QR à rejoindre. Onglets des trois jeux : `components/AppSwitch.tsx`.
+- `src/apero/jeux.ts` = liste des jeux (en ajouter un ici) ; `games/{Cartes,Vite,Bluff,Hasard}.tsx` ; `logic.ts` (règles pures, testées) ;
+  `core.ts` (texte des cartes : `{A}` `{B}` = prénoms, `[boit 2]` = dose, suit le réglage gorgées / sans alcool et la force, 6 au plus) ; `store.ts` (`buzzik.apero.*`).
+- **Textes PRIVÉS (choix de Gabin)** : jamais dans le dépôt (public). Source `.tmp/work/apero/` (`listes.json` + cartes dans `vedettes.mjs`)
+  -> `node .tmp/work/apero/vedettes.mjs` -> `py -3 tools/apero.py` (vérifie, met la clé `apero` dans bank.json) -> `py -3 tools/upload_bank.py`.
+  Derrière le même code (`BankGate`). build_bank appelle `apero.run()`.
+- Textes originaux : s'inspirer des mécaniques d'autres applis (Picolo, La Taverne, Colpi), ne jamais recopier leurs questions.
+- Test : `node tests/e2e-apero.mjs [--only=<jeu>]` depuis PowerShell (robot, temps accéléré ×12, environ 1 min, vérifie que chaque fin est atteinte).
+- Idée pas faite : téléphones des joueurs pour les votes et mots secrets.
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).

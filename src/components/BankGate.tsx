@@ -30,7 +30,7 @@ export function BankGate({ children }: { children: ReactNode }) {
       <div className="big-emoji" style={{ textAlign: 'center' }}>🔒</div>
       <h2 className="center">Code BlindBuzz</h2>
       <p className="muted center">
-        Les musiques sont dans un espace privé. Tape le code une fois sur cet ordinateur : il s'en souviendra.
+        Les musiques et les jeux sont dans un espace privé. Tape le code une fois sur cet appareil : il s'en souviendra.
       </p>
       {state.locked === 'changed' && <p className="center" style={{ color: '#ffa94d' }}>Le code BlindBuzz a changé : tape le nouveau.</p>}
       {state.locked === 'bad' && <p className="center" style={{ color: '#ff6b6b' }}>Code refusé, vérifie l'orthographe.</p>}
