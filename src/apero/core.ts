@@ -119,3 +119,6 @@ export function nommer(joueurs: Joueur[], n: number, compte: Map<string, number>
   pris.forEach((j) => compte.set(j.id, (compte.get(j.id) ?? 0) + 1));
   return pris;
 }
+
+/** « de Tom », « d'Alice » */
+export const de = (nom: string) => (/^[aeiouyhàâäéèêëîïôöùûü]/i.test(nom) ? `d'${nom}` : `de ${nom}`);

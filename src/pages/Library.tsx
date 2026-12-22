@@ -3,6 +3,7 @@ import { filtersFor, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
 import { familiesFor } from '../themes';
 import { AppSwitch } from '../components/AppSwitch';
+import { SalleBar } from '../components/Salle';
 import { ThemeBrowser } from '../components/ThemeBrowser';
 import { go, Modal, getPhoneUrlSetting, setPhoneUrlSetting } from '../components/common';
 import { cssVars, tilt } from '../components/fx';
@@ -31,6 +32,7 @@ export function Nav({ active }: { active: 'tests' | 'bank' }) {
       <button className={`btn btn-ghost ${active === 'tests' ? 'active' : ''}`} onClick={() => go('/host')}>🎵 Mes blind tests</button>
       <button className={`btn btn-ghost ${active === 'bank' ? 'active' : ''}`} onClick={() => go('/banque')}>📚 Banque{bank ? ` (${bank.tracks.length})` : ''}</button>
       <span className="spacer" />
+      <SalleBar />
       <button className="btn btn-ghost" onClick={() => setSettings(true)} title="Réglages">⚙️</button>
       {settings && <SettingsModal onClose={() => setSettings(false)} />}
     </div>

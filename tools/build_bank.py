@@ -403,6 +403,8 @@ def main():
         add_objets()
         import apero  # questions d'ApéroBuzz (privées)
         apero.run()
+        import quizz  # questions de QuizzBuzz (privées)
+        quizz.run()
 
     cats = {}
     for t in tracks:

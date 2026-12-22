@@ -5,6 +5,8 @@ import type { Category } from '../types';
 
 export interface RoundRecord {
   category: Category;
+  /** QuizzBuzz : le thème de la question */
+  theme?: string;
   /** qui a trouvé, en combien de ms depuis le début de l'écoute, et pour combien de points */
   found: { pid: string; ms: number; pts: number }[];
   /** joueurs qui ont raté leur buzz (mode buzzer) */
@@ -61,11 +63,11 @@ export function computeTrophies(rounds: RoundRecord[], players: TrophyPlayer[], 
   if (snipe) out.push(mk('sniper', '🎯', 'Sniper', snipe.p.pid, `${Math.round((100 * snipe.s.found) / (snipe.s.found + snipe.s.miss))} % de réussite`));
 
   // 👑 Roi / Reine d'une catégorie (au moins 2 trouvailles dedans)
-  const cat = new Map<string, { pid: string; category: Category; pts: number; n: number }>();
+  const cat = new Map<string, { pid: string; category: Category; theme?: string; pts: number; n: number }>();
   for (const r of rounds) {
     for (const f of r.found) {
-      const k = `${f.pid}|${r.category}`;
-      const c = cat.get(k) ?? { pid: f.pid, category: r.category, pts: 0, n: 0 };
+      const k = `${f.pid}|${r.theme ?? r.category}`;
+      const c = cat.get(k) ?? { pid: f.pid, category: r.category, theme: r.theme, pts: 0, n: 0 };
       c.pts += f.pts; c.n++;
       cat.set(k, c);
     }
@@ -73,7 +75,7 @@ export function computeTrophies(rounds: RoundRecord[], players: TrophyPlayer[], 
   const king = [...cat.values()].filter((c) => c.n >= 2 && by.has(c.pid)).sort((a, b) => b.pts - a.pts || b.n - a.n)[0];
   if (king) {
     const plural = (CATEGORIES[king.category] ?? CATEGORIES.autre).plural;
-    out.push(mk('roi', '👑', `Roi / Reine des ${plural.charAt(0).toLowerCase()}${plural.slice(1)}`, king.pid, `${king.n} trouvées, ${king.pts} pts`));
+    out.push(mk('roi', '👑', king.theme ? `Incollable : ${king.theme}` : `Roi / Reine des ${plural.charAt(0).toLowerCase()}${plural.slice(1)}`, king.pid, `${king.n} trouvées, ${king.pts} pts`));
   }
 
   // 🤦 Buzz de l'enfer : le plus de buzz ratés

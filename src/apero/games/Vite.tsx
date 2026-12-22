@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../../audio';
 import { doser, melange, nomUnite, nommer, type Joueur } from '../core';
 import { piocher } from '../store';
+import { useTel } from '../tel';
+import { ChronoTel } from './Votes';
 import { Actions, Carte, Minuteur, Qui, Texte, Tour, useTour, type JeuProps } from '../ui';
 
 export function Bombe({ joueurs, r, c }: JeuProps) {
@@ -122,22 +124,26 @@ export function Chrono({ joueurs, r }: JeuProps) {
   const [res, setRes] = useState<{ j: Joueur; s: number }[]>([]);
   const [run, setRun] = useState(false);
   const debut = useRef(0);
-  const j = joueurs[res.length];
+  const tel = useTel(joueurs);
+  const [fini, setFini] = useState(false);
+  // après les téléphones, les personnes qui n'en ont pas passent une par une sur l'écran
+  const j: Joueur | undefined = fini ? tel.sans.find((p) => !res.some((x) => x.j.id === p.id)) : joueurs[res.length];
   const ecart = (x: { s: number }) => Math.abs(x.s - cible);
   const tri = [...res].sort((a, b) => ecart(a) - ecart(b));
   const toucher = () => {
     if (!run) { sfx.unlock(); sfx.tick(); debut.current = performance.now(); setRun(true); return; }
     const s = (performance.now() - debut.current) / 1000;
-    if (s < 0.4) return; // double appui involontaire
+    if (s < 0.4 || !j) return; // double appui involontaire
     sfx.found(); setRun(false); setRes([...res, { j, s }]);
   };
   const fmt = (n: number) => n.toFixed(2).replace('.', ',');
   return <>
     <Carte k={cible} titre="Arrête-toi à" emoji="🕶️" teinte="#4dabf7"><b className="ap-geant">{cible} s</b></Carte>
-    {j ? <><Tour j={j}>, compte dans ta tête.</Tour>
+    {j && tel.tel && !res.length && !run ? <ChronoTel cible={cible} joueurs={joueurs} tel={tel} onFini={(l) => { setRes(l); setFini(true); }} />
+      : j ? <><Tour j={j}>, compte dans ta tête.</Tour>
       <Actions><button className={`btn btn-huge ${run ? 'btn-bad' : 'btn-primary'}`} onClick={toucher}>{run ? 'STOP' : 'Démarrer'}</button></Actions></>
       : <><p className="ap-regle fort"><Texte t="{A} [distribue 2], {B} [boit 2]." noms={[tri[0].j.name, tri[tri.length - 1].j.name]} r={r} /></p>
-        <Actions><button className="btn btn-big btn-primary" onClick={() => { setRes([]); setCible(nouvelle()); }}>Nouvelle durée</button></Actions></>}
+        <Actions><button className="btn btn-big btn-primary" onClick={() => { setRes([]); setFini(false); let n = nouvelle(); while (n === cible) n = nouvelle(); setCible(n); }}>Nouvelle durée</button></Actions></>}
     {res.length > 0 && <ol className="ap-scores">{(j ? res : tri).map((x) => <li key={x.j.id}><span>{x.j.emoji} {x.j.name}</span><b>{fmt(x.s)} s</b><small>{fmt(ecart(x))} d'écart</small></li>)}</ol>}
   </>;
 }

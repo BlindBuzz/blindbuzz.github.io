@@ -5,7 +5,8 @@ import { HintPill } from '../components/Hint';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
-import { REACTIONS, type Card, type Msg, type PubState, type Verdict } from '../net/protocol';
+import { SalleTel, type PriveRecu } from '../components/SalleTel';
+import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
 
@@ -20,11 +21,26 @@ function loadMe(pin: string, local: boolean): Me | null {
   try { return JSON.parse(idStore(local).getItem(meKey(pin)) || 'null'); } catch { return null; }
 }
 
+// ---------- la salle de la soirée : ce téléphone y revient tout seul ----------
+const SALLE = 'buzzik.salle';
+function derniereSalle(): string | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(SALLE) || 'null') as { pin: string; at: number } | null;
+    return d && /^\d{6}$/.test(d.pin) && Date.now() - d.at < 12 * 3600_000 ? d.pin : null;
+  } catch { return null; }
+}
+const noterSalle = (pin: string) => { try { localStorage.setItem(SALLE, JSON.stringify({ pin, at: Date.now() })); } catch { /* plein */ } };
+const oublierSalle = (pin: string) => { if (derniereSalle() === pin) localStorage.removeItem(SALLE); };
+
 // =====================================================================
 // Accueil téléphone : saisir le PIN (si on n'est pas arrivé par le QR code)
 
 export function JoinPage() {
   const [pin, setPin] = useState('');
+  // site rouvert pendant la soirée : on retourne directement dans la salle (le bouton « Quitter la salle » l'oublie)
+  const [retour] = useState(derniereSalle);
+  useEffect(() => { if (retour) location.replace(`#/j/${retour}`); }, [retour]);
+  if (retour) return null;
   return (
     <div className="app phone">
       <div className="phone-join col">
@@ -45,6 +61,16 @@ export function PlayerPage({ pin, local }: { pin: string; local: boolean }) {
   const [me, setMe] = useState<Me | null>(() => loadMe(pin, local));
   const store = idStore(local);
   const [kicked, setKicked] = useState(false);
+  const [fini, setFini] = useState(false);
+  const sortir = () => { store.removeItem(meKey(pin)); oublierSalle(pin); };
+  if (fini) {
+    return (
+      <div className="app phone"><div className="phone-join col center">
+        <div className="big-emoji">🌙</div><h2>La soirée est terminée</h2><p className="muted">Merci d'avoir joué !</p>
+        <a className="btn" href="#/">Rejoindre une autre salle</a>
+      </div></div>
+    );
+  }
   if (kicked) {
     return (
       <div className="app phone"><div className="phone-join col center">
@@ -56,7 +82,9 @@ export function PlayerPage({ pin, local }: { pin: string; local: boolean }) {
   if (!me) return <NameForm pin={pin} onDone={(m) => { store.setItem(meKey(pin), JSON.stringify(m)); setMe(m); }} />;
   return <Controller key={me.pid} pin={pin} local={local} me={me}
     onMe={(m) => { store.setItem(meKey(pin), JSON.stringify(m)); setMe(m); }}
-    onKicked={() => { store.removeItem(meKey(pin)); setKicked(true); }} />;
+    onKicked={() => { sortir(); setKicked(true); }}
+    onFini={() => { sortir(); setFini(true); }}
+    onQuitter={() => { sortir(); go('/'); }} />;
 }
 
 function NameForm({ pin, onDone }: { pin: string; onDone: (m: Me) => void }) {
@@ -74,7 +102,7 @@ function NameForm({ pin, onDone }: { pin: string; onDone: (m: Me) => void }) {
     <div className="app phone">
       <form className="phone-join col" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="logo big">Blind<b>Buzz</b></div>
-        <div className="muted center small">Partie {pin}</div>
+        <div className="muted center small">Salle {pin} · tu restes connecté pour toute la soirée</div>
         <button type="button" className="avatar-btn" onClick={() => setPick(!pick)}>{emoji}</button>
         {pick && (
           <div className="emoji-grid pop">
@@ -92,8 +120,18 @@ function NameForm({ pin, onDone }: { pin: string; onDone: (m: Me) => void }) {
 
 interface Attempt { gid: number; text: string; v?: Verdict; pts?: number }
 
-function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: boolean; me: Me; onMe: (m: Me) => void; onKicked: () => void }) {
+function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin: string; local: boolean; me: Me; onMe: (m: Me) => void; onKicked: () => void; onFini: () => void; onQuitter: () => void }) {
   const [pub, setPub] = useState<PubState | null>(null);
+  // entre deux parties, et pendant ApéroBuzz : l'état de la salle remplace celui de la partie
+  const [salle, setSalle] = useState<PubRoom | null>(null);
+  const [prive, setPrive] = useState<PriveRecu | null>(null);
+  const enPartie = useRef(false);
+  // même prénom qu'une personne absente : on demande « C'est toi ? » avant de reprendre sa place
+  const [retour, setRetour] = useState<{ as: string; emoji?: string } | null>(null);
+  const neuf = useRef(false);
+  const parti = useRef(false);
+  const vuEcran = useRef(Date.now());
+  const [absent, setAbsent] = useState(false);
   const [net, setNet] = useState<NetStatus>('connecting');
   const [answer, setAnswer] = useState<{ card: Card; round: string } | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
@@ -108,10 +146,19 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
   useEffect(() => {
     const t = openTransport(pin, local);
     tr.current = t;
-    const hello = () => t.send({ t: 'hello', pid: meRef.current.pid, name: meRef.current.name, emoji: meRef.current.emoji });
+    const moi = () => ({ pid: meRef.current.pid, name: meRef.current.name, emoji: meRef.current.emoji, ...(neuf.current ? { neuf: true } : {}) });
+    const hello = () => { if (!parti.current) t.send({ t: 'hello', ...moi() }); };
     t.onStatus((s) => { setNet(s); if (s === 'online') hello(); });
     t.onMessage((m: Msg) => {
-      if (m.t === 'state') { setPub(m.s); return; }
+      if (m.t === 'state' || m.t === 'room') { vuEcran.current = Date.now(); setAbsent(false); }
+      if (m.t === 'state') {
+        setPub(m.s);
+        // une partie commence : on se signale tout de suite (hors partie, le téléphone parle moins souvent)
+        if (!enPartie.current) { enPartie.current = true; setSalle(null); window.setTimeout(ping, Math.random() * 800); }
+        return;
+      }
+      if (m.t === 'room') { enPartie.current = false; setPub(null); setSalle(m.s); return; }
+      if (m.t === 'closed') { onFini(); return; }
       if (!('to' in m) || m.to !== meRef.current.pid) return;
       if (m.t === 'answer') setAnswer({ card: m.card, round: roundRef.current });
       if (m.t === 'verdict') {
@@ -119,11 +166,18 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
         if (m.v === 'ok' || m.v === 'bonus') navigator.vibrate?.([40, 40, 80]);
         else if (m.v === 'non' || m.v === 'presque') navigator.vibrate?.(120);
       }
-      if (m.t === 'rejoin') onMe({ ...meRef.current, pid: m.as });
+      if (m.t === 'prive') setPrive({ id: m.id, pv: m.pv, x: m.x });
+      if (m.t === 'rejoin' && !neuf.current) setRetour((r) => (r?.as === m.as ? r : { as: m.as, emoji: m.emoji }));
       if (m.t === 'kick') onKicked();
     });
-    const ping = window.setInterval(() => t.send({ t: 'ping', pid: meRef.current.pid, name: meRef.current.name, emoji: meRef.current.emoji }), 4000);
-    return () => { clearInterval(ping); t.close(); };
+    let dernier = Date.now();
+    const ping = () => { dernier = Date.now(); if (!parti.current) t.send({ t: 'ping', ...moi() }); };
+    const battement = window.setInterval(() => { if (Date.now() - vuEcran.current > 45_000) setAbsent(true); if (Date.now() - dernier >= (enPartie.current ? 3900 : 19_500)) ping(); }, 1000);
+    // téléphone déverrouillé : « je suis de retour », sans attendre
+    const visible = () => { if (!document.hidden) { dernier = Date.now(); vuEcran.current = Math.max(vuEcran.current, Date.now() - 35_000); hello(); } };
+    document.addEventListener('visibilitychange', visible);
+    if (!local) noterSalle(pin);
+    return () => { clearInterval(battement); document.removeEventListener('visibilitychange', visible); t.close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin, local]);
 
@@ -175,13 +229,34 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
   const send = (m: Msg) => tr.current?.send(m);
   const offset = useClockOffset(pub?.now);
 
+  const quitter = () => {
+    if (!confirm('Quitter la salle ? Tu pourras revenir avec le code.')) return;
+    parti.current = true;
+    send({ t: 'leave', pid: me.pid });
+    window.setTimeout(onQuitter, 250); // laisse partir le message
+  };
+
+  if (retour) {
+    return (
+      <div className="app phone"><div className="phone-join col center" data-retour>
+        <div className="big-emoji pop">{retour.emoji ?? me.emoji}</div>
+        <h2>{me.name} est déjà dans la salle</h2>
+        <p className="muted">C'est toi, avec un autre téléphone ou une autre page ?</p>
+        <button className="btn btn-primary btn-big" onClick={() => { setRetour(null); onMe({ ...me, pid: retour.as, emoji: retour.emoji ?? me.emoji }); }}>Oui, c'est moi</button>
+        <button className="btn btn-big" onClick={() => { neuf.current = true; setRetour(null); send({ t: 'hello', pid: me.pid, name: me.name, emoji: me.emoji, neuf: true }); }}>Non, je suis quelqu'un d'autre</button>
+      </div></div>
+    );
+  }
+
+  if (!pub && salle) return <SalleTel absent={absent} salle={salle} me={me} prive={prive} net={net} send={send} onQuitter={quitter} />;
+
   if (!pub) {
     return (
       <div className="app phone"><div className="phone-join col center">
         <div className="big-emoji spin-slow">{me.emoji}</div>
         <h2>{net === 'online' ? 'En attente du grand écran…' : 'Connexion…'}</h2>
-        <p className="muted small">Partie {pin} · vérifie que le blind test est bien ouvert sur l'écran.</p>
-        <button className="btn btn-ghost small" onClick={() => { send({ t: 'leave', pid: me.pid }); onKicked(); }}>Changer de pseudo</button>
+        <p className="muted small">Salle {pin} · garde cette page ouverte, elle se réveille dès que le site est ouvert sur l'écran.</p>
+        <button className="btn btn-ghost small" onClick={quitter}>Quitter la salle</button>
       </div></div>
     );
   }
@@ -214,16 +289,17 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
                 ))}
               </div>
             )}
-            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
+            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : lis la question, buzze dès que tu sais, puis réponds à voix haute. 1, 2 ou 3 points selon le niveau.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
-        {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} small /></div>}
+        {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' ? pub.rules.pointsRight : undefined} small /></div>}
         {pub.phase === 'intro' && (
           <div className="col center">
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
             {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">Prépare-toi…</p>}
           </div>
         )}
+        {pub.question?.text && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid && (answer || pub.buzzer.stage === 'judge')) && <div className="qz-tel">{pub.question.text}</div>}
         {pub.target === 'annee' && pub.shown && (pub.phase === 'listen' || pub.phase === 'buzz') && (
           <div className="shown-row"><CardView card={pub.shown} compact /></div>
         )}
@@ -283,7 +359,7 @@ function Controller({ pin, local, me, onMe, onKicked }: { pin: string; local: bo
             {(pub.trophies ?? []).some((t) => t.pid === me.pid) && <EmojiRain emojis={(pub.trophies ?? []).filter((t) => t.pid === me.pid).map((t) => t.icon)} count={22} />}
             <div className="big-emoji fx-good">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
             <h2>{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup> sur {pub.players.length}</h2>
-            <p>{mine.score} points · merci d'avoir joué !</p>
+            <p>{mine.score} points · garde ton téléphone, le prochain jeu arrive !</p>
             {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
             {pub.gage?.pids.includes(me.pid) && (
               <div className="my-gage" style={{ animationDelay: '3s' }}>
@@ -358,7 +434,7 @@ function BuzzerPad({ pub, me, offset, sent, answer, onBuzz, onPeek, onJudge }: {
   }
 
   if (blocked) {
-    return <div className="col center"><div className="buzzer locked"><span className="lock-ico">🔒</span></div><h2 className="pop">Bloqué pour cette musique</h2><p className="muted">Les autres peuvent encore buzzer.</p></div>;
+    return <div className="col center"><div className="buzzer locked"><span className="lock-ico">🔒</span></div><h2 className="pop">Bloqué pour cette {pub.target === 'culture' ? 'question' : 'musique'}</h2><p className="muted">Les autres peuvent encore buzzer.</p></div>;
   }
   const waiting = sent && Date.now() - sent < 2500;
   return (

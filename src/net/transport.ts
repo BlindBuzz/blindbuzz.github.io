@@ -36,9 +36,26 @@ class SupabaseTransport implements Transport {
   private closed = false;
   private retry = 0;
 
+  private cacheDepuis = 0;
+
   constructor(private pin: string) {
     this.open();
+    document.addEventListener('visibilitychange', this.reveil);
   }
+
+  /** Téléphone déverrouillé ou PC sorti de veille : la connexion est souvent morte sans le dire, on en ouvre une neuve tout de suite. */
+  private reveil = () => {
+    if (document.hidden) { this.cacheDepuis = Date.now(); return; }
+    if (this.closed || !this.cacheDepuis || Date.now() - this.cacheDepuis < 15_000) return;
+    this.cacheDepuis = 0;
+    this.ready = false;
+    this.statusCb('connecting');
+    clearTimeout(this.retry);
+    const vieux = this.client;
+    this.client = makeClient();
+    this.open();
+    void vieux.removeAllChannels().catch(() => {}).finally(() => vieux.realtime.disconnect());
+  };
 
   private open() {
     if (this.closed) return;
@@ -83,6 +100,7 @@ class SupabaseTransport implements Transport {
   onStatus(cb: (s: NetStatus) => void) { this.statusCb = cb; }
   close() {
     this.closed = true;
+    document.removeEventListener('visibilitychange', this.reveil);
     clearTimeout(this.retry);
     const c = this.client;
     void c.removeAllChannels().catch(() => {}).finally(() => c.realtime.disconnect());

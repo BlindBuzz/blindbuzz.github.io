@@ -13,9 +13,11 @@ export const CATEGORIES: Record<Category, { label: string; plural: string; emoji
   chanson: { label: 'Chanson', plural: 'Chansons', emoji: '🎤', color: '#b197fc' },
   tv: { label: 'Émission TV / pub', plural: 'Émissions TV / pubs', emoji: '📡', color: '#ffd43b' },
   objet: { label: 'Objets & monuments', plural: 'Objets & monuments', emoji: '🏛️', color: '#38d9a9' },
+  quizz: { label: 'Question', plural: 'Questions', emoji: '🧠', color: '#5c7cfa' },
   autre: { label: 'Autre', plural: 'Autres', emoji: '🎵', color: '#adb5bd' },
 };
-export const CATEGORY_LIST = Object.keys(CATEGORIES) as Category[];
+/** Familles de la banque de musiques (les questions de QuizzBuzz sont à part) */
+export const CATEGORY_LIST = (Object.keys(CATEGORIES) as Category[]).filter((c) => c !== 'quizz');
 
 export const DIFFICULTIES: Record<Difficulty, { label: string; stars: string }> = {
   1: { label: 'Facile', stars: '★☆☆' },
@@ -44,7 +46,7 @@ export function setCode(c: string) { try { if (c) localStorage.setItem(CODE_KEY,
 
 const tidy = (b: Partial<Bank>): Bank => {
   const stats = localStats();
-  return { version: 1, updated: b.updated, apero: b.apero, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
+  return { version: 1, updated: b.updated, apero: b.apero, quizz: b.quizz, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
     ...t, genres: genresOf(t), baseDifficulty: t.difficulty, difficulty: playedDifficulty(t.difficulty, stats[t.id]),
   })) : [] };
 };

@@ -14,31 +14,48 @@ import { FLASH_MS, fmtYear, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
 import { getGages, resetGages, setGages } from '../gages';
 import type { PubGage, PubPlayer, PubState } from '../net/protocol';
+import { room, useRoom } from '../room';
+import { SalleAilleurs } from '../components/Salle';
 import { getSoiree, resetSoiree } from '../soiree';
 import { getTest, rememberSettings, saveTest, listTests } from '../storage';
 import { reportTrack } from '../cloud';
-import type { BlindTest } from '../types';
-
-const newPin = () => String(Math.floor(100000 + Math.random() * 900000));
+import { QUIZZ_PRET } from '../components/AppSwitch';
+import { garderReglagesQuizz, quizzDe } from '../quizz';
+import { isQuizz, type BlindTest } from '../types';
 
 export function HostPage({ testId }: { testId: string }) {
-  const { bank, byId } = useBank();
+  const { bank, byId: musiques } = useBank();
   const [test, setTest] = useState<BlindTest | undefined>(() => getTest(testId));
   const [game, setGame] = useState<HostGame | null>(null);
-  const [local, setLocal] = useState(false);
+  const [local, setLocal] = useState(() => room.view().local);
   const saved = useMemo(() => HostGame.saved(testId), [testId]);
   const [resumeAsked, setResumeAsked] = useState(!!saved);
+  const salle = useRoom();
 
   useEffect(() => () => game?.destroy(), [game]);
 
   if (!test) return <div className="page center"><p>Ce blind test n'existe plus.</p><button className="btn" onClick={() => go('/host')}>Retour</button></div>;
   if (!bank) return <div className="page center muted">Chargement de la banque…</div>;
 
+  // QuizzBuzz se joue avec les questions, le reste avec les musiques
+  const enQuizz = isQuizz(test.settings);
+  const quizz = enQuizz ? quizzDe(bank) : null;
+  const byId = quizz?.byId ?? musiques;
+  const pioche = quizz?.tracks ?? bank.tracks;
+  const accueil = enQuizz ? '/quizz' : '/host';
+  const quoi = enQuizz ? 'question' : 'musique';
+
   const open = (restore?: ReturnType<typeof HostGame.saved>) => {
     sfx.unlock();
     let ids = test.trackIds.filter((id) => byId.has(id));
-    if (test.infinite && !ids.length) ids = pickTracks(bank.tracks, test.infinite, 10).tracks.map((t) => t.id);
-    const g = new HostGame(test, byId, bank.tracks, { pin: restore?.pin ?? newPin(), local: restore?.local ?? local, trackIds: restore?.trackIds ?? ids, restore });
+    if (test.infinite && !ids.length) ids = pickTracks(pioche, test.infinite, 10).tracks.map((t) => t.id);
+    // la partie se branche sur la salle de la soirée : même code, mêmes joueurs que le jeu d'avant
+    const v = room.ouvrir({ local: restore?.local ?? local, pin: restore?.pin });
+    if (restore) room.absorber(restore.players);
+    const g = new HostGame(test, byId, pioche, {
+      pin: v.pin, local: v.local, trackIds: restore?.trackIds ?? ids, transport: room.attacher(), players: room.presents(), remoteKey: room.remoteKey,
+      restore: restore && { ...restore, pin: v.pin, remoteKey: room.remoteKey },
+    });
     g.onSfx = (k, pid) => (k === 'buzz' ? buzzSound(pid) : sfx[k]());
     setGame(g);
   };
@@ -47,7 +64,7 @@ export function HostPage({ testId }: { testId: string }) {
     return (
       <div className="app host-setup"><div className="page narrow col">
         <h1>Une partie était en cours</h1>
-        <p className="muted">Musique {saved.idx + 1}, {saved.players.length} joueur{saved.players.length > 1 ? 's' : ''}. Les téléphones se reconnecteront tout seuls.</p>
+        <p className="muted">{enQuizz ? 'Question' : 'Musique'} {saved.idx + 1}, {saved.players.length} joueur{saved.players.length > 1 ? 's' : ''}. Les téléphones se reconnecteront tout seuls.</p>
         <div className="row">
           <button className="btn btn-primary btn-big" onClick={() => { setResumeAsked(false); open(saved); }}>▶ Reprendre la partie</button>
           <button className="btn" onClick={() => { HostGame.clearSaved(); setResumeAsked(false); }}>Nouvelle partie</button>
@@ -57,22 +74,23 @@ export function HostPage({ testId }: { testId: string }) {
   }
 
   if (!game) {
+    const ouverte = salle.statut === 'active' && salle.local === local && salle.players.length > 0;
     const count = test.infinite ? '∞' : test.trackIds.filter((id) => byId.has(id)).length;
     const update = (t: BlindTest) => {
       setTest(t);
-      rememberSettings(t.settings);
+      if (enQuizz) garderReglagesQuizz(t.settings); else rememberSettings(t.settings);
       if (listTests().some((x) => x.id === t.id)) saveTest(t);
     };
     return (
       <div className="app host-setup">
-        <div className="toolbar"><button className="btn btn-ghost" onClick={() => go('/host')}>← Mes blind tests</button><b className="grow">{test.name}</b></div>
+        <div className="toolbar"><button className="btn btn-ghost" onClick={() => go(accueil)}>{enQuizz ? '← Les thèmes' : '← Mes blind tests'}</button><b className="grow">{test.name}</b></div>
         <div className="page narrow col">
           <h1>Options de la partie</h1>
-          <p className="muted">{count} musique{count === 1 ? '' : 's'}{test.prompt ? ` · « ${test.prompt} »` : ''}</p>
+          <p className="muted">{count} {quoi}{count === 1 ? '' : 's'}{test.prompt ? ` · « ${test.prompt} »` : ''}</p>
           <SettingsForm value={test.settings} onChange={(s) => update({ ...test, settings: s })} />
           <label className="check muted small"><input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} /> Mode test (sans Internet : les « joueurs » sont d'autres onglets de ce navigateur)</label>
-          <button className="btn btn-primary btn-big" disabled={count === 0} onClick={() => open()}>🚪 Ouvrir la salle</button>
-          {count === 0 && <p className="warn">Ce blind test ne contient aucune musique de la banque.</p>}
+          <button className="btn btn-primary btn-big" disabled={count === 0} onClick={() => open()}>{ouverte ? `▶ Continuer avec la salle (${salle.players.length} joueur${salle.players.length > 1 ? 's' : ''})` : '🚪 Ouvrir la salle'}</button>
+          {count === 0 && <p className="warn">{enQuizz ? 'Aucune question ne correspond à ce choix.' : 'Ce blind test ne contient aucune musique de la banque.'}</p>}
         </div>
       </div>
     );
@@ -95,6 +113,8 @@ function Stage({ game }: { game: HostGame }) {
   const [volume, setVolume] = useState(game.settings.volume);
   const [, setLinkTick] = useState(0);
   const phoneBase = usePhoneBaseUrl();
+  const ailleurs = useRoom().statut === 'ailleurs';
+  useEffect(() => { if (ailleurs) game.geler(); }, [ailleurs, game]);
   const [showRemote, setShowRemote] = useState(false);
   const [reporting, setReporting] = useState(false);
   const reportingRef = useRef(false);
@@ -213,7 +233,7 @@ function Stage({ game }: { game: HostGame }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || reportingRef.current) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || reportingRef.current || room.view().statut === 'ailleurs') return;
       if (e.code === 'Space') { e.preventDefault(); game.togglePause(); }
       if (e.code === 'ArrowRight') game.skip();
     };
@@ -232,11 +252,12 @@ function Stage({ game }: { game: HostGame }) {
   return (
     <div className={`app stage phase-${pub.phase} mode-${pub.mode} ${pub.special ? `special-${pub.special}` : ''} ${badOn ? 'bad-on' : ''}`} data-phase={pub.phase}>
       <div className="stage-bg" />
+      {ailleurs && <SalleAilleurs />}
       {badK > 0 && badOn && <div key={badK} className="bad-flash" />}
       <header className="stage-top">
-        <div className="logo">{pub.target === 'annee' ? 'Time' : 'Blind'}<b>Buzz</b></div>
+        <div className="logo">{pub.target === 'annee' ? 'Time' : pub.target === 'culture' ? 'Quizz' : 'Blind'}<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
-        {inGame && <div className="stage-count">{pub.target === 'annee' ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
+        {inGame && <div className="stage-count">{pub.target ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
         <div className="stage-pin" title={joinUrl}>
           {inGame && <QR text={joinUrl} size={54} />}
@@ -251,7 +272,7 @@ function Stage({ game }: { game: HostGame }) {
             ? <div className="encore-banner pop">🎶 On écoute jusqu'au bout !</div>
             : <div key={pub.encore.count} className="encore-count">🎶 {pub.encore.count}/{pub.encore.need}</div>
         )}
-        {(pub.hint || pub.diff) && <HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} />}
+        {(pub.hint || pub.diff) && <HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' ? pub.rules.pointsRight : undefined} />}
         {showSpecial && pub.special && <SpecialBadge kind={pub.special} />}
         {/* chaque phase est dans un bloc qui apparaît en fondu (~250 ms) ; écoute et buzz partagent le même bloc */}
         <div className="phase-view" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -270,7 +291,7 @@ function Stage({ game }: { game: HostGame }) {
             {pub.players.map((p) => (
               <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid)} color={teamColor(p.team)}
                 hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid}>
-                {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette musique">🔒</span>}
+                {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette manche">🔒</span>}
                 {pub.mode === 'ecrit' && pub.phase === 'listen' && (pub.target === 'annee' ? pub.answered?.includes(p.pid) : pub.found.some((f) => f.pid === p.pid)) && <span>✅</span>}
               </PlayerChip>
             ))}
@@ -297,7 +318,7 @@ function Stage({ game }: { game: HostGame }) {
       {showRemote && (
         <Modal onClose={() => setShowRemote(false)}>
           <h2>📱 Télécommande</h2>
-          <p className="muted">Scanne ce code avec ton téléphone pour piloter la partie de loin (lancer, pause, valider une réponse…). Ne le montre pas aux joueurs : tu verras le titre de la musique dessus.</p>
+          <p className="muted">Scanne ce code avec ton téléphone pour piloter la partie de loin (lancer, pause, valider une réponse…). Ne le montre pas aux joueurs : tu verras la réponse dessus.</p>
           <div className="row center-row"><QR text={remoteUrl} size={240} /></div>
           {v.s.local && <a className="small" href={remoteUrl} target="_blank" rel="noreferrer">Mode test : ouvrir la télécommande dans un nouvel onglet</a>}
           <button className="btn" onClick={() => setShowRemote(false)}>Fermer</button>
@@ -328,6 +349,8 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
         <div className="mode-banner">
           {pub.target === 'annee'
             ? <><b>⏱️ TimeBuzz : trouve l'année !</b><span>L'œuvre est affichée. Tape l'année de sortie sur ton téléphone (une seule réponse !). Plus tu es proche, plus tu marques (jusqu'à {pub.rules.maxPoints} pts).</span></>
+            : pub.target === 'culture'
+            ? <><b>🧠 QuizzBuzz : culture générale au buzzer</b><span>Le premier qui buzze répond à voix haute. Facile : 1 point, moyen : 2, difficile : 3. Mauvaise réponse : bloqué pour la question.</span></>
             : pub.mode === 'buzzer'
             ? <><b>🔴 Mode buzzer</b><span>Le premier qui buzze répond à voix haute. Bonne réponse : +{pub.rules.pointsRight} pts. Mauvaise : bloqué pour la musique.</span></>
             : <><b>⌨️ Réponse écrite</b><span>Tape le nom du film, de la série, du jeu… sur ton téléphone. Tous ceux qui trouvent marquent{pub.rules.typedScoring === 'fixe' ? '' : ', les plus rapides marquent plus'}.</span></>}
@@ -361,9 +384,12 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
           </div>
         )}
         <div className="spacer" />
-        <button className="btn" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
+        <div className="row">
+          <button className="btn grow" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
+          <button className="btn" onClick={() => go(pub.target === 'culture' ? '/quizz' : '/host')} title="La salle reste ouverte">← Changer de jeu</button>
+        </div>
         <button className="btn btn-primary btn-huge" disabled={!pub.players.length} onClick={() => { sfx.unlock(); game.start(); }}>
-          ▶ Lancer le blind test
+          ▶ {pub.target === 'culture' ? 'Lancer le quiz' : 'Lancer le blind test'}
         </button>
         {!pub.players.length && <small className="muted center">Il faut au moins un joueur.</small>}
         {themes && <ThemeModal game={game} onClose={() => setThemes(false)} />}
@@ -376,9 +402,10 @@ function Intro({ pub }: { pub: PubState }) {
   return (
     <div className="intro">
       <div className="intro-flash" aria-hidden />
-      <div className="intro-label slide-in">{pub.target === 'annee' ? 'Question' : 'Musique'}</div>
+      <div className="intro-label slide-in">{pub.target ? 'Question' : 'Musique'}</div>
       <div className={`intro-num drop-big ${pub.special ? 'with-special' : ''}`}>{pub.idx + 1}</div>
       {pub.total > 0 && <div className="intro-of">sur {pub.total}</div>}
+      {pub.question && <div className="qz-intro-theme pop"><span>{pub.question.emoji}</span>{pub.question.theme}</div>}
       {pub.special && <SpecialBanner kind={pub.special} pub={pub} />}
     </div>
   );
@@ -403,6 +430,8 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
     <div className="listen">
       {pub.target === 'annee' && pub.shown ? (
         <div className="shown-zone"><CardView card={pub.shown} big /></div>
+      ) : pub.question ? (
+        <div className={`qz-question zoom-in ${(pub.question.text?.length ?? 0) > 95 ? 'long' : ''}`}>{pub.question.text}</div>
       ) : (
       <div className={`vinyl-zone ${listening && !paused ? 'spin' : ''}`}>
         <div className="vinyl-glow" aria-hidden />
@@ -440,6 +469,7 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
           <div className="buzz-card">
             <div className="buzz-emoji">{buzzer.emoji}</div>
             <div className="buzz-name">{buzzer.name}</div>
+            {pub.question?.text && <div className="buzz-question">{pub.question.text}</div>}
             {pub.buzzer.stage === 'speak' ? (
               <>
                 <div className="buzz-shh">🤫 Silence ! À toi de répondre</div>
@@ -590,7 +620,11 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
         {game.settings.gages && <button className="btn btn-ghost" onClick={() => setGagesOpen(true)}>✏️ Mes gages</button>}
         <button className="btn btn-primary" onClick={() => game.backToLobby()}>🔁 Rejouer avec les mêmes joueurs</button>
         <button className="btn" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
-        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>Retour à mes blind tests</button>
+        <button className="btn" onClick={() => { HostGame.clearSaved(); go(pub.target === 'culture' ? '/quizz' : '/host'); }}>{pub.target === 'culture' ? 'Retour aux thèmes' : 'Retour à mes blind tests'}</button>
+        {pub.target === 'culture'
+          ? <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>🎵 Passer à BlindBuzz</button>
+          : QUIZZ_PRET && <button className="btn" onClick={() => { HostGame.clearSaved(); go('/quizz'); }}>🧠 Passer à QuizzBuzz</button>}
+        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/apero'); }}>🍻 Passer à ApéroBuzz</button>
       </div>
       {soiree && <SoireeModal onClose={() => setSoiree(false)} />}
       {gagesOpen && <GagesModal onClose={() => setGagesOpen(false)} />}
@@ -623,7 +657,7 @@ function EndPodium({ pub }: { pub: PubState }) {
   }, []);
   return (
     <>
-      <h1 className="zoom-in">🏆 Fin du blind test !</h1>
+      <h1 className="zoom-in">🏆 {pub.target === 'culture' ? 'Fin du quiz' : 'Fin du blind test'} !</h1>
       {pub.teams > 0 && <div className="end-teams"><TeamBars players={pub.players} teams={pub.teams} /></div>}
       <div className="podium">
         {podium.map((p, i) => p && (

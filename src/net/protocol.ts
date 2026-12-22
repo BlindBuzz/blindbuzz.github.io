@@ -22,6 +22,10 @@ export interface Card {
   credit?: string;
   /** adresse complète de la jaquette */
   cover?: string;
+  /** QuizzBuzz : question, thème et autres réponses acceptées (`title` = la réponse) */
+  question?: string;
+  theme?: string;
+  aliases?: string[];
 }
 
 /** Fiche de l'œuvre montrée pendant l'écoute en TimeBuzz : tout sauf l'année (et la difficulté) */
@@ -116,7 +120,9 @@ export interface PubState {
   /** difficulté de la musique en cours (intro, écoute, buzz), affichée à côté de l'étiquette */
   diff?: Difficulty;
   /** 'annee' = TimeBuzz (on cherche l'année), absent = BlindBuzz */
-  target?: 'annee';
+  target?: 'annee' | 'culture';
+  /** QuizzBuzz : thème annoncé dès l'intro, texte de la question à partir de l'écoute */
+  question?: { theme: string; emoji: string; text?: string };
   /** TimeBuzz : l'œuvre affichée dès le début (intro, écoute), sans l'année */
   shown?: ShownCard;
   /** TimeBuzz : joueurs qui ont déjà donné leur année (sans dire laquelle) */
@@ -138,6 +144,45 @@ export interface PubState {
   gage?: PubGage;
 }
 
+// ---------- Salle de la soirée (entre les parties, et ApéroBuzz) ----------
+
+/** Bouton proposé sur un téléphone */
+export interface OptionTel { v: string; label: string; emoji?: string; ton?: 'bon' | 'mauvais' }
+/** Ce qu'un seul joueur doit voir (mot secret, nombre, résultat personnel). `cache` = il faut toucher pour lire */
+export interface PriveTel { titre?: string; texte: string; sous?: string; cache?: boolean; options?: OptionTel[] }
+/**
+ * Question d'ApéroBuzz : choix = boutons, nombre = 1 à 10, texte = une réponse à taper, chrono = chrono caché, buzz = premier arrivé, info = rien à faire.
+ * `prive` ne part jamais dans l'état public : chaque part est envoyée à son joueur.
+ */
+export interface QuestionTel {
+  k: 'choix' | 'nombre' | 'texte' | 'chrono' | 'buzz' | 'info';
+  titre: string;
+  sous?: string;
+  options?: OptionTel[];
+  /** qui doit répondre (absent = tous les joueurs de la partie) */
+  pour?: string[];
+  /** joueurs de la partie en cours : les autres attendent la prochaine */
+  joueurs?: string[];
+  /** libellé du bouton du meneur (« Carte suivante ») */
+  suite?: string;
+  prive?: Record<string, PriveTel>;
+}
+export interface PubQ extends Omit<QuestionTel, 'prive'> {
+  id: string;
+  /** joueurs dont la réponse est arrivée (sans dire laquelle) */
+  recu: string[];
+  /** joueurs qui ont une part privée, et sa version : un téléphone qui ne l'a pas la redemande (`besoin`) */
+  pp?: string[];
+  pv: number;
+}
+export interface PubRoom {
+  pin: string;
+  players: { pid: string; name: string; emoji: string; on: boolean }[];
+  meneur?: string;
+  jeu?: { nom: string; emoji: string };
+  q?: PubQ;
+}
+
 // ---------- Messages ----------
 
 export type Verdict = 'ok' | 'presque' | 'non' | 'deja' | 'trop-tard' | 'bonus';
@@ -147,9 +192,9 @@ export type RemoteCmd = 'start' | 'pause' | 'skip' | 'more' | 'ok' | 'no' | 'okp
 
 export type Msg =
   // téléphone -> animateur
-  | { t: 'hello'; pid: string; name: string; emoji: string }
+  | { t: 'hello'; pid: string; name: string; emoji: string; neuf?: boolean }
   /** toutes les 4 s : « je suis toujours là » (vaut inscription si l'animateur ne me connaît pas) */
-  | { t: 'ping'; pid: string; name: string; emoji: string }
+  | { t: 'ping'; pid: string; name: string; emoji: string; neuf?: boolean }
   | { t: 'leave'; pid: string }
   | { t: 'buzz'; pid: string }
   | { t: 'peek'; pid: string }
@@ -159,6 +204,9 @@ export type Msg =
   | { t: 'react'; pid: string; e: string }
   /** vote « Encore ! » (un clic = voter, un second = annuler) */
   | { t: 'encore'; pid: string }
+  /** ApéroBuzz : réponse à la question `id`, et « je n'ai pas reçu ma part privée » */
+  | { t: 'rep'; pid: string; id: string; v: string }
+  | { t: 'besoin'; pid: string }
   // télécommande -> animateur
   | { t: 'remote'; key: string; cmd: RemoteCmd }
   | { t: 'remote-hello'; key: string; rid: string }
@@ -167,8 +215,13 @@ export type Msg =
   | { t: 'state'; s: PubState }
   | { t: 'answer'; to: string; card: Card }
   | { t: 'verdict'; to: string; gid: number; v: Verdict; pts?: number }
-  | { t: 'rejoin'; to: string; as: string }
+  | { t: 'rejoin'; to: string; as: string; emoji?: string }
   | { t: 'kick'; to: string }
+  /** salle de la soirée, hors partie de BlindBuzz / TimeBuzz */
+  | { t: 'room'; s: PubRoom }
+  | { t: 'prive'; to: string; id: string; pv: number; x: PriveTel }
+  /** l'animateur a terminé la soirée */
+  | { t: 'closed' }
   /** réponse privée pour la télécommande (« to » = identifiant de la télécommande) */
   | { t: 'remote-info'; to: string; title: string; song?: string; artist?: string; year?: number; trackId?: string };
 

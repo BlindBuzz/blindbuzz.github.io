@@ -102,7 +102,23 @@ export function QR({ text, size = 200 }: { text: string; size?: number }) {
 
 // ---------- Fiche d'une œuvre ----------
 /** Fiche d'une œuvre. Sans `year` ni `difficulty` (TimeBuzz pendant l'écoute), ils ne sont simplement pas affichés. */
-export function CardView({ card, big, yearBig, compact }: { card: Omit<Card, 'difficulty'> & { difficulty?: Difficulty }; big?: boolean; yearBig?: boolean; compact?: boolean }) {
+/** QuizzBuzz : la question, sa réponse et une précision */
+function CarteQuizz({ card, big }: { card: Omit<Card, 'difficulty'>; big?: boolean }) {
+  return (
+    <div className={`qz-carte ${big ? 'big' : ''}`}>
+      <div className="qz-carte-q">{card.question}</div>
+      <h2 className="qz-carte-r">{card.title}</h2>
+      {!!card.aliases?.length && <div className="qz-carte-a">Accepté aussi : {card.aliases.join(', ')}</div>}
+      {card.detail && <div className="qz-carte-x">{card.detail}</div>}
+    </div>
+  );
+}
+
+export function CardView(p: { card: Omit<Card, 'difficulty'> & { difficulty?: Difficulty }; big?: boolean; yearBig?: boolean; compact?: boolean }) {
+  return p.card.question ? <CarteQuizz card={p.card} big={p.big} /> : <CarteOeuvre {...p} />;
+}
+
+function CarteOeuvre({ card, big, yearBig, compact }: { card: Omit<Card, 'difficulty'> & { difficulty?: Difficulty }; big?: boolean; yearBig?: boolean; compact?: boolean }) {
   const cat = CATEGORIES[card.category] ?? CATEGORIES.autre;
   const [imgOk, setImgOk] = useState(true);
   const face = card.cover && imgOk

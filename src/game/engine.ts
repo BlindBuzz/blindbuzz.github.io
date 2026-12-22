@@ -8,7 +8,7 @@ import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
-import { DEFAULT_SETTINGS, isTime, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
+import { DEFAULT_SETTINGS, isQuizz, isTime, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
 import { ageFactor, artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
 import { computeTrophies, type Trophy } from './trophies';
 
@@ -44,7 +44,7 @@ const newKey = () => {
 
 interface PlayerS { pid: string; name: string; emoji: string; score: number; lastSeen: number; joinedAt: number; team?: number }
 interface Found { pid: string; pts: number; /** ms depuis le début de l'écoute */ ms?: number }
-interface RoundHist { trackId: string; category?: Category; found: Found[]; missed?: string[]; wrongs?: { pid: string; text: string; close: boolean }[] }
+interface RoundHist { trackId: string; category?: Category; theme?: string; found: Found[]; missed?: string[]; wrongs?: { pid: string; text: string; close: boolean }[] }
 
 interface GameS {
   pin: string;
@@ -124,15 +124,20 @@ export class HostGame {
     public test: BlindTest,
     private byId: Map<string, Track>,
     private bank: Track[],
-    opts: { pin: string; local: boolean; trackIds: string[]; restore?: GameS },
+    opts: {
+      pin: string; local: boolean; trackIds: string[]; restore?: GameS;
+      /** salle de la soirée : canal prêté, joueurs déjà connectés, clé de la télécommande gardée toute la soirée */
+      transport?: Transport; players?: { pid: string; name: string; emoji: string; lastSeen: number }[]; remoteKey?: string;
+    },
   ) {
     this.cfg = { ...DEFAULT_SETTINGS, ...test.settings };
     // TimeBuzz : réponse écrite uniquement (une seule année par joueur), jamais de buzzer
     if (isTime(this.cfg)) this.cfg.mode = 'ecrit';
     this.s = opts.restore ?? {
       pin: opts.pin, local: opts.local, phase: 'lobby', idx: 0, trackIds: opts.trackIds, players: [],
-      deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0, remoteKey: newKey(),
+      deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0, remoteKey: opts.remoteKey || newKey(),
     };
+    if (!opts.restore) for (const p of opts.players ?? []) this.s.players.push({ ...p, score: 0, joinedAt: Date.now(), team: this.cfg.teams ? this.nextTeam() : undefined });
     if (opts.restore) {
       // sauvegardes d'avant les équipes / la télécommande : valeurs par défaut
       this.s.remoteKey ||= newKey();
@@ -145,7 +150,7 @@ export class HostGame {
       }
     }
     this.mix = this.computeMix();
-    this.t = openTransport(this.s.pin, this.s.local);
+    this.t = opts.transport ?? openTransport(this.s.pin, this.s.local);
     this.t.onMessage((m) => this.onMsg(m));
     this.t.onStatus((st) => { this.net = st; this.changed(); });
     this.timer = window.setInterval(() => this.tick(), 120);
@@ -175,6 +180,7 @@ export class HostGame {
 
   private card(t?: Track): Card | undefined {
     if (!t) return undefined;
+    if (t.question) return { title: t.title, category: t.category, difficulty: t.difficulty, detail: t.detail, question: t.question, theme: t.franchise, aliases: t.aliases };
     return { title: t.title, category: t.category, difficulty: t.difficulty, year: t.year, song: t.song, artist: t.artist, detail: t.detail, credit: t.credit, cover: t.cover ? bankUrl(t.cover) : undefined };
   }
 
@@ -203,10 +209,17 @@ export class HostGame {
     return leastFilledTeam(counts);
   }
 
+  /** points d'une bonne réponse au buzzer : réglage de la partie, ou niveau de la question en QuizzBuzz (1 / 2 / 3) */
+  private valeur(): number {
+    return isQuizz(this.cfg) ? this.track()?.difficulty ?? 1 : this.settings.pointsRight;
+  }
+
   pub(): PubState {
     const s = this.s;
     const st = this.settings;
     const yr = isTime(st);
+    const qz = isQuizz(st);
+    const t = this.track();
     const inRound = s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz';
     return {
       pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx,
@@ -214,15 +227,16 @@ export class HostGame {
       now: Date.now(), deadline: s.deadline, dur: s.dur, pausedLeft: s.pausedLeft,
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
       encore: this.encorePub(),
-      hint: s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
+      hint: qz ? undefined : s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
       diff: !yr && inRound ? this.track()?.difficulty : undefined,
-      target: yr ? 'annee' : undefined,
+      target: yr ? 'annee' : qz ? 'culture' : undefined,
+      question: qz && inRound && t ? { theme: t.franchise ?? '', emoji: t.themeEmoji ?? '🧠', text: s.phase === 'intro' ? undefined : t.question } : undefined,
       shown: yr && inRound ? this.shown(this.track()) : undefined,
       answered: yr && (s.phase === 'listen' || s.phase === 'reveal') ? (s.guesses ?? []).map((g) => g.pid) : undefined,
       yearRes: yr && s.phase === 'reveal' ? s.yearRes : undefined,
       blocked: s.blocked, buzzer: s.buzzer, found: s.found.map((f) => ({ pid: f.pid, pts: f.pts })), wrongs: s.wrongs,
       card: s.phase === 'reveal' ? this.card(this.track()) : undefined,
-      rules: { pointsRight: st.pointsRight, pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
+      rules: { pointsRight: this.valeur(), pointsWrong: st.pointsWrong, typedScoring: st.typedScoring, maxPoints: st.maxPoints, answerTime: st.answerTime },
       trophies: s.phase === 'end' ? s.trophies : undefined,
       gage: s.phase === 'end' ? s.gage : undefined,
     };
@@ -270,7 +284,16 @@ export class HostGame {
 
   private broadcast() { this.t.send({ t: 'state', s: this.pub() }); this.listeners.forEach((cb) => cb(this.view())); }
 
+  private gele = false;
+  /** Un autre onglet a repris la salle : cette partie s'arrête et ne sauvegarde plus rien (sinon elle écraserait l'autre) */
+  geler() {
+    if (this.gele) return;
+    this.gele = true;
+    if (this.s.pausedLeft === undefined) this.togglePause();
+  }
+
   private save() {
+    if (this.gele) return;
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ testId: this.test.id, at: Date.now(), s: this.s }));
     } catch { /* plein */ }
@@ -324,7 +347,7 @@ export class HostGame {
     this.lastGuess.clear();
     s.special = pickSpecial({
       idx: s.idx, total: this.test.infinite ? 0 : s.trackIds.length, prevSpecial: !!s.special,
-      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg),
+      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg) || isQuizz(this.cfg),
     });
     this.setPhase('intro', INTRO_MS + (s.special ? SPECIAL_INTRO_MS : 0));
     this.pushRemoteInfo();
@@ -357,13 +380,13 @@ export class HostGame {
     if (t && isTime(this.cfg) && t.year) this.scoreYears(t);
     if (t) {
       this.s.history.push({
-        trackId: t.id, category: t.category, found: [...this.s.found],
+        trackId: t.id, category: t.category, theme: t.question ? t.franchise : undefined, found: [...this.s.found],
         missed: this.settings.mode === 'buzzer' ? [...this.s.blocked] : [],
         wrongs: this.s.wrongs.map((w) => ({ pid: w.pid, text: w.text, close: w.close })),
       });
       markPlayed([t.id]);
       // la difficulté apprend des vraies parties (pas du mode test)
-      const rate = isTime(this.cfg) ? null : roundRate({
+      const rate = isTime(this.cfg) || isQuizz(this.cfg) ? null : roundRate({
         mode: this.settings.mode, players: this.s.players.filter((p) => Date.now() - p.lastSeen < ONLINE_MS).length,
         found: this.s.found.length, listenedMs: this.elapsedMs(), flash: this.s.special === 'flash', skipped,
       });
@@ -414,7 +437,7 @@ export class HostGame {
 
   private tick() {
     const s = this.s;
-    if (s.pausedLeft !== undefined) return;
+    if (this.gele || s.pausedLeft !== undefined) return;
     const now = Date.now();
     if (s.phase === 'buzz' && s.buzzer && now >= s.buzzer.deadline) {
       if (s.buzzer.stage === 'speak') this.toJudge();
@@ -453,6 +476,7 @@ export class HostGame {
 
   /** Passer : pendant l'écoute -> révélation ; ailleurs -> étape suivante */
   skip() {
+    if (this.gele) return;
     const s = this.s;
     s.pausedLeft = undefined;
     if (s.phase === 'intro') return this.startListening();
@@ -471,7 +495,7 @@ export class HostGame {
   }
 
   endGame() {
-    if (this.s.phase === 'end') return;
+    if (this.gele || this.s.phase === 'end') return;
     this.s.pausedLeft = undefined;
     this.finish();
   }
@@ -482,7 +506,7 @@ export class HostGame {
     this.setPhase('end', 0);
     const players = this.ranked();
     s.trophies = computeTrophies(
-      s.history.map((h) => ({ category: h.category ?? 'autre', found: h.found.map((f) => ({ pid: f.pid, pts: f.pts, ms: f.ms ?? 0 })), missed: h.missed ?? [], wrongs: h.wrongs ?? [] })),
+      s.history.map((h) => ({ category: h.category ?? 'autre', theme: h.theme, found: h.found.map((f) => ({ pid: f.pid, pts: f.pts, ms: f.ms ?? 0 })), missed: h.missed ?? [], wrongs: h.wrongs ?? [] })),
       players,
     );
     s.gage = this.makeGage();
@@ -616,7 +640,7 @@ export class HostGame {
     const p = s.players.find((x) => x.pid === pid);
     if (ok) {
       // « ✅ + artiste » (manche bonus) : 1 point de plus ; tout est multiplié par la manche spéciale
-      const pts = scaled(this.settings.pointsRight + (plus && s.special === 'bonus' ? 1 : 0), s.special);
+      const pts = scaled(this.valeur() + (plus && s.special === 'bonus' ? 1 : 0), s.special);
       if (p) p.score += pts;
       s.found = [{ pid, pts, ms: this.elapsedMs() }];
       this.onSfx('good');

@@ -783,3 +783,26 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .ap-piste { width: 100%; display: flex; flex-direction: column; gap: 8px; } .ap-ligne { position: relative; height: 64px; border-radius: 14px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 calc(100% / 14), rgba(255,255,255,.1) calc(100% / 14) calc(100% / 7)); border-right: 8px double #fff; }
 .ap-ligne i { position: absolute; top: 2px; font-style: normal; font-size: 2.3em; line-height: 1.1; transform: scaleX(-1); transition: left .55s var(--ease-out, ease-out); } .ap-ligne small { position: absolute; bottom: 3px; left: 10px; opacity: .85; } .ap-ligne.recule { background-color: rgba(224,49,49,.35); }
 @media (prefers-reduced-motion: reduce) { .ap-carte, .ap-choix, .ap-jeu, .ap-bombe { animation: none; } .ap-roue { transition-duration: .01s; } }
+
+/* ---------- salle de la soirée ---------- */
+.salle-bar.on { border-color: #12b886; } .salle-bar small { opacity: .75; }
+.salle-modal { display: flex; gap: 24px; margin: 14px 0; flex-wrap: wrap; } .salle-modal > .grow { flex: 1 1 280px; }
+.salle-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; } .salle-pin { font-size: 1.3em; } .salle-pin b { letter-spacing: .12em; }
+.salle-joueurs { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; }
+.salle-j { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.06); } .salle-j > span { flex: 1; } .salle-j.off > span { opacity: .55; }
+.tel-q { gap: 14px; text-align: center; } .tel-q h2 { margin: 0; } .tel-sous { font-size: 1.25em; line-height: 1.4; margin: 0; }
+.tel-choix { display: grid; gap: 10px; width: 100%; } .tel-choix.deux { grid-template-columns: 1fr 1fr; } .tel-choix .btn { min-height: 62px; white-space: normal; overflow-wrap: anywhere; }
+.tel-dix { width: 100%; } .tel-saisie { display: grid; gap: 10px; width: 100%; }
+.tel-buzz { width: min(70vw, 260px); height: min(70vw, 260px); border-radius: 50%; font-size: 1.5em; justify-content: center; touch-action: manipulation; user-select: none; }
+.tel-fait { font-size: 1.2em; font-weight: 700; } .tel-fait small { display: block; opacity: .7; font-weight: 500; margin-top: 4px; }
+.tel-prive { width: 100%; border: 2px dashed rgba(255,255,255,.4); border-radius: 20px; padding: 20px 14px; background: rgba(0,0,0,.28); color: inherit; font: inherit; display: grid; gap: 8px; justify-items: center; }
+.tel-prive b { font-size: 2em; overflow-wrap: anywhere; } .tel-prive.vu { border-style: solid; border-color: var(--gold); } .tel-prive small { opacity: .75; }
+.tel-suite { margin-top: 18px; }
+.ap-salle { margin: 12px 0 4px; align-items: center; } .ap-j.tel { border-color: #12b886; }
+.ap-bandeau { margin: 0; padding: 8px 16px; text-align: center; background: rgba(18,184,134,.18); }
+.ap-attente { text-align: center; } .ap-attente .chips { justify-content: center; } .ap-att { padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.08); } .ap-att.ok { background: rgba(18,184,134,.3); } .ap-att.off { opacity: .5; }
+.ap-barres { width: min(560px, 100%); display: grid; gap: 8px; } .ap-barres > div { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 28px; gap: 10px; align-items: center; }
+.ap-barres span { text-align: right; overflow: hidden; text-overflow: ellipsis; } .ap-barres i { height: 18px; border-radius: 9px; background: rgba(255,255,255,.1); overflow: hidden; } .ap-barres i b { display: block; height: 100%; background: #4dabf7; border-radius: 9px; transition: width .6s; }
+.ap-barres .fort i b { background: var(--gold); } .ap-barres .fort span { font-weight: 800; } .ap-barres em { font-style: normal; font-weight: 800; }
+.ap-duo { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; } .ap-duo > div { padding: 14px 22px; border-radius: 18px; background: rgba(255,255,255,.08); text-align: center; } .ap-duo b { display: block; font-size: 1.6em; } .btn.pale { opacity: .6; }
+.ap-choix-c small { font-size: .6em; font-weight: 500; }

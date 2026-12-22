@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { SalleBar, SalleModal } from '../components/Salle';
+import { room, useRoom } from '../room';
+import { avecSalle } from '../apero/logic';
 import { AppSwitch } from '../components/AppSwitch';
 import { EMOJIS, go, Modal, QR, usePhoneBaseUrl } from '../components/common';
 import { sfx } from '../audio';
@@ -9,10 +12,16 @@ import { FAMILLES_APERO, JEUX_APERO, type Jeu } from '../apero/jeux';
 import { ecrireJoueurs, ecrireReglages, lireJoueurs, lireReglages, majeurOk, setMajeurOk, useEcranAllume } from '../apero/store';
 import { uid } from '../storage';
 
-// ApéroBuzz : #/apero = accueil des mini-jeux, #/apero/<jeu> = une partie. Tout se joue sur UN seul écran.
+// ApéroBuzz : #/apero = accueil des mini-jeux, #/apero/<jeu> = une partie. Tout se joue sur un seul écran ;
+// si la salle de la soirée est ouverte, les téléphones connectés servent aux votes, mots secrets et buzz (`apero/tel.tsx`).
 export default function AperoPage({ jeu }: { jeu?: string }) {
   const [c, setC] = useState<Contenu | null | undefined>(undefined);
-  const [joueurs, setJoueurs] = useState(lireJoueurs);
+  const [aMain, setJoueurs] = useState(lireJoueurs);
+  const salle = useRoom();
+  // joueurs = téléphones de la salle, puis les prénoms ajoutés à la main (sans doublon)
+  const cle = salle.players.map((p) => `${p.pid}|${p.name}|${p.emoji}`).join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const joueurs = useMemo(() => avecSalle(salle.players, aMain), [cle, aMain]);
   const [r, setR] = useState(lireReglages);
   const [ok, setOk] = useState(majeurOk);
   useEffect(() => {
@@ -26,11 +35,11 @@ export default function AperoPage({ jeu }: { jeu?: string }) {
   if (c === undefined) return <div className="app"><div className="page center muted">Chargement des jeux…</div></div>;
   if (c === null) return <div className="app"><Haut /><div className="page narrow center"><div className="big-emoji">📡</div><h2>Les cartes n'ont pas pu être chargées</h2><p className="muted">Vérifie la connexion Internet, puis recharge la page.</p><button className="btn btn-primary" onClick={() => location.reload()}>Recharger</button></div></div>;
   if (x && joueurs.length >= x.min) return <Partie key={x.id} x={x} joueurs={joueurs} r={r} c={c} />;
-  return <Accueil joueurs={joueurs} setJoueurs={majJ} r={r} setR={majR} manque={x} />;
+  return <Accueil joueurs={joueurs} aMain={aMain} setJoueurs={majJ} r={r} setR={majR} manque={x} />;
 }
 
 function Haut() {
-  return <div className="toolbar"><a className="logo" href="#/apero">Apéro<b>Buzz</b></a><AppSwitch apero /></div>;
+  return <div className="toolbar"><a className="logo" href="#/apero">Apéro<b>Buzz</b></a><AppSwitch page="apero" /><span className="spacer" /><SalleBar /></div>;
 }
 
 function Entree({ onOk }: { onOk: (sansAlcool: boolean) => void }) {
@@ -50,17 +59,21 @@ function Entree({ onOk }: { onOk: (sansAlcool: boolean) => void }) {
   );
 }
 
-function Accueil({ joueurs, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; setJoueurs: (l: Joueur[]) => void; r: Reglages; setR: (r: Reglages) => void; manque?: Jeu }) {
+function Accueil({ joueurs, aMain, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; aMain: Joueur[]; setJoueurs: (l: Joueur[]) => void; r: Reglages; setR: (r: Reglages) => void; manque?: Jeu }) {
   const [nom, setNom] = useState('');
   const [qr, setQr] = useState(false);
   const base = usePhoneBaseUrl();
+  const salle = useRoom();
+  const [salleOuverte, setSalleOuverte] = useState(false);
+  const ouvrirSalle = () => { room.ouvrir({ local: salle.local }); setSalleOuverte(true); };
+  const nTel = salle.players.length;
   const ajouter = () => {
     // plusieurs prénoms d'un coup : « Léa, Tom, Inès »
     const noms = nom.split(/[,;\n]+/).map((n) => n.trim().slice(0, 16)).filter(Boolean);
-    const l = [...joueurs];
+    const l = [...aMain];
     for (const n of noms) {
-      if (l.length >= 20 || l.some((j) => j.name.toLowerCase() === n.toLowerCase())) continue;
-      const libres = EMOJIS.filter((e) => !l.some((j) => j.emoji === e));
+      if (joueurs.length + l.length - aMain.length >= 20 || [...l, ...joueurs].some((j) => j.name.toLowerCase() === n.toLowerCase())) continue;
+      const libres = EMOJIS.filter((e) => ![...l, ...joueurs].some((j) => j.emoji === e));
       l.push({ id: uid(), name: n, emoji: hasard(libres.length ? libres : EMOJIS) });
     }
     setJoueurs(l); setNom('');
@@ -77,8 +90,16 @@ function Accueil({ joueurs, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; 
             <button className="btn btn-primary btn-big" disabled={!nom.trim()}>Ajouter</button>
           </form>
           <div className="chips">
-            {joueurs.map((j) => <button key={j.id} className="chip-btn ap-j" title={`Retirer ${j.name}`} onClick={() => setJoueurs(joueurs.filter((q) => q.id !== j.id))}>{j.emoji} {j.name} <small>✕</small></button>)}
+            {joueurs.map((j) => {
+              const p = salle.players.find((q) => q.pid === j.id);
+              const retirer = () => { if (!p) setJoueurs(aMain.filter((q) => q.id !== j.id)); else if (confirm(`Retirer ${j.name} de la salle ?`)) room.kick(j.id); };
+              return <button key={j.id} className={`chip-btn ap-j ${p ? 'tel' : ''}`} title={`Retirer ${j.name}`} onClick={retirer}>{j.emoji} {j.name} {p && <span title={p.on ? 'Téléphone connecté' : 'Téléphone en veille'}>{p.on ? '📱' : '💤'}</span>} <small>✕</small></button>;
+            })}
             {!joueurs.length && <span className="muted">Ajoute au moins deux personnes pour commencer.</span>}
+          </div>
+          <div className="row ap-salle">
+            <button className={`btn ${nTel ? '' : 'btn-primary'}`} onClick={ouvrirSalle}>📱 {nTel ? `${nTel} téléphone${nTel > 1 ? 's' : ''} connecté${nTel > 1 ? 's' : ''}` : 'Connecter les téléphones'}</button>
+            <span className="muted small">{nTel === 1 ? 'Il faut au moins deux téléphones pour les votes secrets.' : nTel ? 'Votes, mots secrets et buzz se font sur les téléphones.' : 'Facultatif : chacun vote et reçoit ses mots secrets sur son téléphone.'}</span>
           </div>
           <div className="ap-reglages">
             <div><h3>On joue pour</h3><div className="seg">
@@ -97,7 +118,7 @@ function Accueil({ joueurs, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; 
         {manque && <p className="ap-manque">Pour jouer à « {manque.nom} », il faut au moins {manque.min} personnes.</p>}
         <div className="row ap-raccourcis">
           <button className="btn btn-primary btn-big" disabled={!jouables.length} onClick={() => lancer(hasard(jouables))}>🎲 Un jeu au hasard</button>
-          <button className="btn btn-big" onClick={() => setQr(true)}>📱 Jouer sur un téléphone</button>
+          <button className="btn btn-big" onClick={() => setQr(true)}>Un seul téléphone pour tous</button>
         </div>
         {FAMILLES_APERO.map((f) => (
           <section key={f.nom} className="ap-famille"><h2>{f.nom}</h2>
@@ -105,16 +126,17 @@ function Accueil({ joueurs, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; 
               const bloque = joueurs.length < g.min;
               return <button key={g.id} className="ap-jeu-c" disabled={bloque} onClick={() => lancer(g)}>
                 <span className="ap-jeu-e">{g.emoji}</span><b>{g.nom}</b><small>{g.accroche}</small>
-                {bloque ? <em>dès {g.min} personnes</em> : g.passe && <em>📱 l'écran circule</em>}
+                {bloque ? <em>dès {g.min} personnes</em> : nTel >= 2 && g.tel ? <em>📱 {g.tel}</em> : g.passe && <em>l'écran circule</em>}
               </button>;
             })}</div>
           </section>
         ))}
         <p className="muted small center">À consommer avec modération. On peut toujours passer son tour.</p>
       </div>
+      {salleOuverte && <SalleModal onClose={() => setSalleOuverte(false)} />}
       {qr && <Modal onClose={() => setQr(false)}>
-        <h2>Jouer sur un téléphone</h2>
-        <p className="muted">Un seul téléphone suffit pour tout le groupe. Scanne, tape le code BlindBuzz une fois, puis ajoute les prénoms.</p>
+        <h2>Un seul téléphone pour tous</h2>
+        <p className="muted">Le téléphone remplace le grand écran et passe de main en main. Scanne, tape le code BlindBuzz une fois, puis ajoute les prénoms.</p>
         <div className="ap-qr"><QR text={`${base}#/apero`} size={210} /></div>
         <button className="btn" onClick={() => setQr(false)}>Fermer</button>
       </Modal>}
@@ -122,8 +144,15 @@ function Accueil({ joueurs, setJoueurs, r, setR, manque }: { joueurs: Joueur[]; 
   );
 }
 
-function Partie({ x, joueurs, r, c }: { x: Jeu; joueurs: Joueur[]; r: Reglages; c: Contenu }) {
+function Partie({ x, joueurs: tous, r, c }: { x: Jeu; joueurs: Joueur[]; r: Reglages; c: Contenu }) {
   const [aide, setAide] = useState(false);
+  // la liste ne bouge pas en cours de partie ; les nouveaux arrivés entrent quand on le décide
+  const [p, setP] = useState({ joueurs: tous, n: 0 });
+  const nouveaux = tous.filter((j) => !p.joueurs.some((q) => q.id === j.id));
+  const { joueurs } = p;
+  const { statut } = useRoom();
+  useEffect(() => { if (statut === 'active') room.annoncer({ nom: x.nom, emoji: x.emoji }); }, [statut, x]);
+  useEffect(() => () => room.annoncer(undefined), []);
   useEcranAllume();
   useEffect(() => { window.scrollTo(0, 0); }, []);
   return (
@@ -133,7 +162,9 @@ function Partie({ x, joueurs, r, c }: { x: Jeu; joueurs: Joueur[]; r: Reglages; 
         <b>{x.emoji} {x.nom}</b>
         <button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button>
       </header>
-      <main className="ap-scene"><x.C joueurs={joueurs} r={r} c={c} /></main>
+      {statut === 'ailleurs' && <p className="ap-bandeau">📱 La salle est ouverte dans un autre onglet : ici, on joue sans les téléphones.</p>}
+      {nouveaux.length > 0 && <p className="ap-bandeau">{nouveaux.map((j) => `${j.emoji} ${j.name}`).join(', ')} : dans la prochaine partie. <button className="btn btn-sm" onClick={() => setP({ joueurs: tous, n: p.n + 1 })}>Recommencer avec tout le monde</button></p>}
+      <main className="ap-scene"><x.C key={p.n} joueurs={joueurs} r={r} c={c} /></main>
       {aide && <Modal onClose={() => setAide(false)}><h2>{x.emoji} {x.nom}</h2><ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul><button className="btn btn-primary" onClick={() => setAide(false)}>Compris</button></Modal>}
     </div>
   );

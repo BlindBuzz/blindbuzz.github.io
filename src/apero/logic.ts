@@ -143,3 +143,18 @@ export function cartesDesListes(l: Listes): CarteTournee[] {
     ...l.TROIS.map((t): CarteTournee => ({ k: 'trois', m: 'apero', t: `{A}, tu as 5 secondes pour citer ${t}. Raté ? [Bois 2]. Réussi ? [Distribue 2].` })),
   ];
 }
+
+/** Je n'ai jamais, réponses anonymes : la règle selon le nombre de personnes qui l'ont fait */
+export function bilanJamais(oui: number, total: number): string {
+  if (oui === 0) return 'Personne ? Vous êtes très sages, ou vous mentez tous : tout le monde [boit 1].';
+  if (oui === total) return "Tout le monde l'a fait ! Tout le monde [boit 2].";
+  if (oui === 1) return "Une seule personne l'a fait… Elle se dénonce et [distribue 3], ou elle se tait et tout le monde [boit 1].";
+  return `${oui} personnes l'ont fait, mais qui ? Elles se dénoncent et [boivent 1], ou tout le monde [boit 2].`;
+}
+
+/** Joueurs d'ApéroBuzz : les téléphones de la salle d'abord, puis les prénoms saisis à la main qui n'y sont pas déjà */
+export function avecSalle(salle: { pid: string; name: string; emoji: string }[], aMain: Joueur[]): Joueur[] {
+  const cle = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const pris = new Set(salle.map((p) => cle(p.name)));
+  return [...salle.map((p) => ({ id: p.pid, name: p.name, emoji: p.emoji })), ...aMain.filter((j) => !pris.has(cle(j.name)))];
+}

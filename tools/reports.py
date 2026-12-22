@@ -12,6 +12,25 @@ from upload_bank import call  # même code administrateur et même fonction en l
 
 BANK = json.loads((__import__('common').ROOT / 'public' / 'bank' / 'bank.json').read_text(encoding='utf-8'))
 BY_ID = {t['id']: t for t in BANK['tracks']}
+# QuizzBuzz : l'identifiant « q-<thème>-<code> » ne contient pas la question, on le recalcule comme src/quizz.ts
+def id_question(theme, q):
+    a, b = 5381, 52711
+    u = q.encode('utf-16-le')
+    for i in range(0, len(u), 2):
+        c = u[i] | u[i + 1] << 8
+        a = ((a * 33) ^ c) & 0xffffffff
+        b = (b * 31 + c) & 0xffffffff
+    def b36(n):
+        s = ''
+        while n or not s:
+            s = '0123456789abcdefghijklmnopqrstuvwxyz'[n % 36] + s
+            n //= 36
+        return s
+    return f'q-{theme}-{b36(a)}{b36(b)}'
+for f in BANK.get('quizz', []):
+    for th in f['themes']:
+        for l in th['q']:
+            BY_ID[id_question(th['id'], l[0])] = {'title': f'{l[0]} -> {l[1]}', 'category': 'quizz ' + th['id']}
 
 reports = call('reports')['reports']
 if not reports:

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BankGate } from './components/BankGate';
 import { useHashRoute } from './components/common';
 import { BankPage } from './pages/BankPage';
@@ -7,9 +7,11 @@ import { HostPage } from './pages/Host';
 import { LibraryPage } from './pages/Library';
 import { JoinPage, PlayerPage } from './pages/Player';
 import { RemotePage } from './pages/Remote';
+import { room } from './room';
 
 // chargé seulement quand on ouvre ApéroBuzz
 const AperoPage = lazy(() => import('./pages/Apero'));
+const QuizzPage = lazy(() => import('./pages/Quizz'));
 
 // Adresses :
 //   #/            -> rejoindre une partie (téléphones) : saisir le PIN
@@ -19,16 +21,23 @@ const AperoPage = lazy(() => import('./pages/Apero'));
 //   #/banque      -> la banque d'extraits
 //   #/edit/<id>   -> construire un blind test
 //   #/run/<id>    -> lancer une partie (grand écran)
-//   #/apero[/jeu] -> ApéroBuzz, mini-jeux de soirée sur un seul écran
+//   #/quizz       -> QuizzBuzz : choix des thèmes (la partie se joue ensuite dans #/run/<id>)
+//   #/apero[/jeu] -> ApéroBuzz, mini-jeux de soirée
+const ANIMATEUR = ['host', 'banque', 'edit', 'run', 'apero', 'quizz'];
+
 export function App() {
   const { path, query } = useHashRoute();
   const [page, arg] = path;
   const local = query.get('l') === '1';
+  // la salle de la soirée reste ouverte d'une page à l'autre : les téléphones suivent
+  const anime = ANIMATEUR.includes(page);
+  useEffect(() => { if (!anime) return; room.reprendre(); return () => room.pause(); }, [anime]);
   switch (page) {
     case 'host': return <BankGate><LibraryPage /></BankGate>;
     case 'banque': return <BankGate><BankPage /></BankGate>;
     case 'edit': return <BankGate><EditorPage key={arg} testId={arg} /></BankGate>;
     case 'run': return <BankGate><HostPage key={arg} testId={arg} /></BankGate>;
+    case 'quizz': return <BankGate><Suspense fallback={null}><QuizzPage /></Suspense></BankGate>;
     case 'apero': return <BankGate><Suspense fallback={null}><AperoPage jeu={arg} /></Suspense></BankGate>;
     case 'r': return <RemotePage key={arg} pin={arg} local={local} k={query.get('k') ?? ''} />;
     case 'j': return <PlayerPage key={arg} pin={arg} local={local} />;

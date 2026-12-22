@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { useBank } from '../bank';
 import type { HostGame } from '../game/engine';
 import { familiesFor, type Theme } from '../themes';
-import { isTime, type Filters } from '../types';
+import { filtresQuizz, nomPartie, quizzDe } from '../quizz';
+import { isQuizz, isTime, type Filters } from '../types';
 import { Modal } from './common';
+import { QuizzThemes } from './QuizzThemes';
 import { ThemeBrowser } from './ThemeBrowser';
 
 /** Nombres de musiques proposés (0 = sans fin) */
@@ -34,6 +36,26 @@ export function ThemeModal({ game, onClose }: { game: HostGame; onClose: () => v
     }
     onClose();
   };
+
+  const quizz = isQuizz(game.settings) ? quizzDe(bank) : null;
+  if (quizz) return (
+    <Modal onClose={onClose} wide>
+      <h2>🎨 Changer de thème</h2>
+      <p className="muted small">Les joueurs et le code restent les mêmes ; les scores repartent à zéro.</p>
+      <QuizzThemes quizz={quizz} bouton="✔ Choisir" onJouer={(c) => {
+        const filters = filtresQuizz(c.themes, c.niveaux);
+        const base = { ...game.test, name: nomPartie(quizz, c.themes), prompt: undefined };
+        if (!c.nombre) game.switchTest({ ...base, trackIds: [], infinite: filters, gen: undefined });
+        else {
+          const ids = game.pickFresh(filters, c.nombre);
+          if (!ids.length) return;
+          game.switchTest({ ...base, trackIds: ids, infinite: undefined, gen: { filters, count: c.nombre } });
+        }
+        onClose();
+      }} />
+      <div className="row center-row"><button className="btn" onClick={onClose}>Annuler</button></div>
+    </Modal>
+  );
 
   return (
     <Modal onClose={onClose} wide>

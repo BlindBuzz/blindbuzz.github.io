@@ -100,7 +100,7 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
 
 ## ApéroBuzz (23/12/2026, demande de Gabin : 3e onglet, mini-jeux de soirée)
-20 mini-jeux sur UN SEUL écran partagé (`#/apero`, `#/apero/<jeu>`), sans salle ni QR à rejoindre. Onglets des trois jeux : `components/AppSwitch.tsx`.
+20 mini-jeux (`#/apero`, `#/apero/<jeu>`), jouables sur un seul écran partagé OU avec un téléphone par joueur (voir « Salle de la soirée »). Onglets des trois jeux : `components/AppSwitch.tsx`.
 - `src/apero/jeux.ts` = liste des jeux (en ajouter un ici) ; `games/{Cartes,Vite,Bluff,Hasard}.tsx` ; `logic.ts` (règles pures, testées) ;
   `core.ts` (texte des cartes : `{A}` `{B}` = prénoms, `[boit 2]` = dose, suit le réglage gorgées / sans alcool et la force, 6 au plus) ; `store.ts` (`buzzik.apero.*`).
 - **Textes PRIVÉS (choix de Gabin)** : jamais dans le dépôt (public). Source `.tmp/work/apero/` (`listes.json` + cartes dans `vedettes.mjs`)
@@ -108,7 +108,19 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
   Derrière le même code (`BankGate`). build_bank appelle `apero.run()`.
 - Textes originaux : s'inspirer des mécaniques d'autres applis (Picolo, La Taverne, Colpi), ne jamais recopier leurs questions.
 - Test : `node tests/e2e-apero.mjs [--only=<jeu>]` depuis PowerShell (robot, temps accéléré ×12, environ 1 min, vérifie que chaque fin est atteinte).
-- Idée pas faite : téléphones des joueurs pour les votes et mots secrets.
+- Avec téléphones (champ `tel` de `jeux.ts`) : `src/apero/tel.tsx` (`useTel`, `useQuestion`, `useVote`) + `games/Votes.tsx`. Chaque jeu garde sa version sans
+  téléphone, et chaque écran d'attente garde une sortie (« Passer », « Voter à main levée ») si personne ne répond.
+
+## Salle de la soirée (23/12/2026, demande de Gabin : « si on crée une room elle reste pour toute la soirée »)
+Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du site : `src/room.ts` (singleton `room`, hook `useRoom()`).
+- Gardée 12 h dans `buzzik.room` (sessionStorage en mode test) ; un seul onglet la tient (`navigator.locks` ; l'onglet évincé affiche `SalleAilleurs`,
+  sa partie est gelée par `HostGame.geler()` et ne sauvegarde plus rien).
+- Une partie se branche avec `room.attacher()` (canal prêté : `close()` ne fait que se détacher). Entre deux parties, la salle diffuse `{t:'room'}` toutes les 15 s.
+- ApéroBuzz pose des questions avec `room.poser(cle, def)` ; ce qui est secret part à part (`prive`), jamais dans l'état public. Les réponses sont renvoyées jusqu'au reçu.
+- « Meneur » = le téléphone qui a le bouton « Suivant » ; l'appui dit quel bouton il voyait (`appuiSuite`), sinon il est ignoré.
+- Même prénom qu'une personne absente : le téléphone demande « C'est toi ? » avant de reprendre sa place (`rejoin`, `neuf`).
+- Téléphone : garde sa salle (`buzzik.salle`, 12 h), `#/` y renvoie tout seul ; « Le grand écran ne répond plus » après 45 s de silence.
+- Tests : `room.test.ts`, `node tests/e2e-soiree.mjs` (soirée entière BlindBuzz -> ApéroBuzz -> TimeBuzz ; `--online` = vrai réseau).
 
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`

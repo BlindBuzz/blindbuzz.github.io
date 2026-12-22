@@ -6,6 +6,8 @@ import { hasard, MOODS, nommer, parMood } from '../core';
 import type { Mood, ParMood } from '../contenu';
 import { cartesDesListes, preparerTournee, reglesActives, type CarteJouee } from '../logic';
 import { garderVus, lireVus, piocher, useGarde } from '../store';
+import { ids, useQuestion, useTel } from '../tel';
+import { JamaisTel, JuryTel, PreferesTel, QuiTel } from './Votes';
 import { Actions, Carte, Decompte, Minuteur, Texte, Tour, useClavier, useTour, type JeuProps } from '../ui';
 
 const TYPES: Record<CarteJouee['k'], { nom: string; emoji: string; teinte: string }> = {
@@ -33,6 +35,7 @@ export function Tournee({ joueurs, r, c }: JeuProps) {
   };
   const aller = (d: number) => { if (p && p.i + d >= 0 && p.i + d <= total) garder({ ...p, i: p.i + d }); };
   useClavier(() => { if (p && p.i < total) aller(1); }, () => aller(-1));
+  useQuestion('tournee', p && p.i < total ? { k: 'info', titre: 'La Tournée', sous: `La carte ${p.i + 1} est sur le grand écran.`, joueurs: ids(joueurs), suite: 'Carte suivante' } : null, () => aller(1));
 
   if (!p) return (
     <div className="ap-depart">
@@ -75,9 +78,11 @@ function usePioche<T>(cle: string, liste: ParMood<T>, moods: Mood[], texte: (x: 
   return { x, n, suivant: () => { setX(tirer()); setN((v) => v + 1); } };
 }
 
-export function Jamais({ r, c }: JeuProps) {
+export function Jamais({ joueurs, r, c }: JeuProps) {
   const p = usePioche('jamais', c.JAMAIS, r.moods, (t) => t);
+  const tel = useTel(joueurs);
   useClavier(p.suivant);
+  if (tel.tel) return <JamaisTel key={p.n} x={p.x} n={p.n} suivant={p.suivant} joueurs={joueurs} tel={tel} r={r} />;
   return <>
     <Carte k={p.n} titre="Je n'ai jamais" emoji="🙈" teinte="#d6336c">{p.x}</Carte>
     <p className="ap-regle"><Texte t="Ceux qui l'ont déjà fait [boivent 1]. Une seule personne ? Elle raconte." r={r} /></p>
@@ -85,9 +90,11 @@ export function Jamais({ r, c }: JeuProps) {
   </>;
 }
 
-export function QuiDeNous({ r, c }: JeuProps) {
+export function QuiDeNous({ joueurs, r, c }: JeuProps) {
   const p = usePioche('qui', c.QUI_DE_NOUS, r.moods, (t) => t);
+  const tel = useTel(joueurs);
   useClavier(p.suivant);
+  if (tel.tel) return <QuiTel key={p.n} x={p.x} n={p.n} suivant={p.suivant} joueurs={joueurs} tel={tel} r={r} />;
   return <>
     <Carte k={p.n} titre="Qui de nous" emoji="👉" teinte="#4dabf7">{p.x}</Carte>
     <p className="ap-regle"><Texte t="La personne la plus pointée [boit 2]. Égalité : toutes les personnes à égalité." r={r} /></p>
@@ -100,10 +107,12 @@ export function Preferes({ joueurs, r, c }: JeuProps) {
   const [votes, setVotes] = useState<[number, number]>([0, 0]);
   const suivant = () => { setVotes([0, 0]); p.suivant(); };
   useClavier(suivant);
+  const tel = useTel(joueurs);
   const total = votes[0] + votes[1];
   const fini = total >= joueurs.length;
   const mino = votes[0] === votes[1] ? -1 : votes[0] < votes[1] ? 0 : 1;
   const voter = (k: 0 | 1) => { if (!fini) { sfx.tick(); setVotes(k === 0 ? [votes[0] + 1, votes[1]] : [votes[0], votes[1] + 1]); } };
+  if (tel.tel) return <PreferesTel key={p.n} x={p.x} n={p.n} suivant={suivant} joueurs={joueurs} tel={tel} r={r} />;
   return <>
     <div className="ap-choix" key={p.n}>
       {([0, 1] as const).map((k) => (
@@ -149,6 +158,9 @@ export function Tribunal({ joueurs, r, c }: JeuProps) {
   const [phase, setPhase] = useState<'acte' | 'accuse' | 'defend' | 'verdict' | 'coupable' | 'innocent'>('acte');
   const [accuse, procureur] = a.duo;
   const noms = [accuse.name, procureur.name];
+  const tel = useTel(joueurs);
+  const jury = tel.avec.filter((j) => j.id !== accuse.id && j.id !== procureur.id);
+  const verdict = (coupable: boolean) => { (coupable ? sfx.bad : sfx.good)(); setPhase(coupable ? 'coupable' : 'innocent'); };
   const suite = () => { setA(nouvelle()); setPhase('acte'); };
   return <>
     <Carte k={a.n} titre="Le tribunal est ouvert" emoji="⚖️" teinte="#b08968"><Texte t={`{A}, le parquet t'accuse d'${a.t}.`} noms={noms} r={r} /></Carte>
@@ -158,8 +170,9 @@ export function Tribunal({ joueurs, r, c }: JeuProps) {
       <p className="ap-regle"><Texte t={phase === 'accuse' ? '{B} accuse !' : '{A} se défend !'} noms={noms} r={r} /></p>
       <Minuteur key={phase} duree={20} onFin={() => setPhase(phase === 'accuse' ? 'defend' : 'verdict')} />
       <Actions><button className="btn" onClick={() => setPhase(phase === 'accuse' ? 'defend' : 'verdict')}>Passer</button></Actions></>}
-    {phase === 'verdict' && <><p className="ap-regle">Le jury vote à main levée. Égalité : innocent.</p>
-      <Actions><button className="btn btn-big btn-bad" onClick={() => { sfx.bad(); setPhase('coupable'); }}>Coupable</button><button className="btn btn-big btn-good" onClick={() => { sfx.good(); setPhase('innocent'); }}>Innocent</button></Actions></>}
+    {phase === 'verdict' && jury.length >= 2 && <JuryTel cle={`jury:${a.n}`} jury={jury} joueurs={joueurs} tel={tel} accuse={accuse.name} onVerdict={verdict} />}
+    {phase === 'verdict' && jury.length < 2 && <><p className="ap-regle">Le jury vote à main levée. Égalité : innocent.</p>
+      <Actions><button className="btn btn-big btn-bad" onClick={() => verdict(true)}>Coupable</button><button className="btn btn-big btn-good" onClick={() => verdict(false)}>Innocent</button></Actions></>}
     {(phase === 'coupable' || phase === 'innocent') && <><p className="ap-regle fort"><Texte t={phase === 'coupable' ? 'Coupable ! {A} [boit 3].' : 'Relaxe ! {B} [boit 2] pour accusation abusive.'} noms={noms} r={r} /></p>
       <Actions><button className="btn btn-big btn-primary" onClick={suite}>Affaire suivante</button></Actions></>}
   </>;

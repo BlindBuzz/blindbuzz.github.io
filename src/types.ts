@@ -1,9 +1,10 @@
 import type { Contenu } from './apero/contenu';
+import type { FamilleQuizzBrute } from './quizz';
 
 // ---------- Banque d'extraits (public/bank/bank.json) ----------
 
 /** Familles d'œuvres. 'objet' (objets, inventions, monuments : pas de musique) n'existe qu'en TimeBuzz. Ajouter une famille = une entrée ici + une dans CATEGORIES (bank.ts). */
-export type Category = 'film' | 'serie' | 'dessin-anime' | 'anime' | 'jeu-video' | 'chanson' | 'tv' | 'objet' | 'autre';
+export type Category = 'film' | 'serie' | 'dessin-anime' | 'anime' | 'jeu-video' | 'chanson' | 'tv' | 'objet' | 'quizz' | 'autre';
 
 /** 1 = facile (tout le monde connaît), 2 = moyen, 3 = difficile (pour les connaisseurs) */
 export type Difficulty = 1 | 2 | 3;
@@ -14,6 +15,9 @@ export interface Track {
   title: string;
   /** Même œuvre sous un autre titre (« Jeu d'enfant » = « Chucky ») : jamais les deux dans une partie. Écrit dans corrections.json. */
   work?: string;
+  /** QuizzBuzz : la question posée (`title` = la réponse, `franchise` = le thème) et l'emoji du thème */
+  question?: string;
+  themeEmoji?: string;
   /** Autres réponses acceptées en mode « réponse écrite » (titre original, surnom, abréviation…) */
   aliases?: string[];
   category: Category;
@@ -66,6 +70,8 @@ export interface Bank {
   tracks: Track[];
   /** questions d'ApéroBuzz (privées, comme les musiques) */
   apero?: Contenu;
+  /** questions de QuizzBuzz (privées aussi), src/quizz.ts */
+  quizz?: FamilleQuizzBrute[];
 }
 
 // ---------- Blind tests construits (stockés dans le navigateur de l'animateur) ----------
@@ -79,8 +85,8 @@ export type TypedScoring =
   | 'premier'    // seul le premier marque (`maxPoints`)
   | 'fixe';      // tous ceux qui trouvent marquent `maxPoints`
 
-/** Ce qu'on cherche : le titre de l'œuvre (BlindBuzz) ou l'année de sortie (TimeBuzz) */
-export type GameTarget = 'titre' | 'annee';
+/** Ce qu'on cherche : le titre de l'œuvre (BlindBuzz), l'année de sortie (TimeBuzz) ou la réponse à une question (QuizzBuzz) */
+export type GameTarget = 'titre' | 'annee' | 'culture';
 
 export interface GameSettings {
   mode: GameMode;
@@ -136,6 +142,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
 
 /** TimeBuzz : on cherche l'année de sortie (l'œuvre est affichée dès le début) */
 export const isTime = (s?: Pick<GameSettings, 'target'> | null): boolean => s?.target === 'annee';
+
+/** QuizzBuzz : une question au lieu d'une musique, 1 / 2 / 3 points selon le niveau */
+export const isQuizz = (s?: Pick<GameSettings, 'target'> | null): boolean => s?.target === 'culture';
 
 /** Durée d'écoute conseillée quand on change de mode */
 export const MODE_LISTEN: Record<GameMode, number> = { buzzer: 12, ecrit: 20 };

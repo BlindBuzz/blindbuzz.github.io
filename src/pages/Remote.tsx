@@ -34,6 +34,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
     t.onStatus((s) => { setNet(s); if (s === 'online') hello(); });
     t.onMessage((m: Msg) => {
       if (m.t === 'state') { setPub(m.s); return; }
+      if (m.t === 'room' || m.t === 'closed') { setPub(null); setInfo(null); return; } // entre deux parties
       if (m.t === 'remote-info' && m.to === rid.current) setInfo({ title: m.title, song: m.song, artist: m.artist, year: m.year, trackId: m.trackId });
     });
     const beat = window.setInterval(hello, 5000); // si l'écran a été rechargé, il nous retrouve
@@ -62,7 +63,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
       <div className="app phone"><div className="phone-join col center">
         <div className="big-emoji spin-slow">📱</div>
         <h2>{net === 'online' ? 'En attente du grand écran…' : 'Connexion…'}</h2>
-        <p className="muted small">Partie {pin} · vérifie que le blind test est bien ouvert sur l'écran.</p>
+        <p className="muted small">Salle {pin} · la télécommande s'allume dès qu'un blind test est ouvert sur l'écran.</p>
       </div></div>
     );
   }
@@ -74,8 +75,8 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
   return (
     <div className={`app phone remote phase-${pub.phase}`} data-phase={pub.phase}>
       <header className="phone-top">
-        <span className="pt-me">📱 Télécommande{pub.target === 'annee' ? ' · TimeBuzz' : ''}</span>
-        <span className="pt-idx">{inGame ? `${pub.target === 'annee' ? 'Question' : 'Musique'} ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
+        <span className="pt-me">📱 Télécommande{pub.target === 'annee' ? ' · TimeBuzz' : pub.target === 'culture' ? ' · QuizzBuzz' : ''}</span>
+        <span className="pt-idx">{inGame ? `${pub.target ? 'Question' : 'Musique'} ${pub.idx + 1}${pub.total ? ` / ${pub.total}` : ''}` : ''}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
       <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -86,6 +87,7 @@ export function RemotePage({ pin, local, k }: { pin: string; local: boolean; k: 
             <div className="remote-answer">
               <small className="muted">🔒 La réponse (pour toi seul)</small>
               {pub.target === 'annee' && info.year && <b className="year-huge work-year">{fmtYear(info.year)}</b>}
+              {pub.question?.text && <span>{pub.question.text}</span>}
               <b>{info.title}</b>
               {(info.song || info.artist) && <span>♪ {info.song}{info.song && info.artist ? ' — ' : ''}{info.artist}</span>}
             </div>

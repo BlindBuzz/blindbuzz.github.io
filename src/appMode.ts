@@ -31,7 +31,7 @@ export function useApp(): AppMode {
 /** Réglages d'un blind test créé depuis l'accueil : TimeBuzz = réponse écrite, on cherche l'année ; BlindBuzz = comme avant */
 export function settingsFor(s: GameSettings, app: AppMode = getApp()): GameSettings {
   if (app === 'time') return { ...s, target: 'annee', mode: 'ecrit', listenTime: s.mode === 'ecrit' ? s.listenTime : MODE_LISTEN.ecrit };
-  return s.target === 'annee' ? { ...s, target: 'titre' } : s;
+  return s.target && s.target !== 'titre' ? { ...s, target: 'titre' } : s;
 }
 
 /** Critères d'un tirage : TimeBuzz écarte les musiques sans année */
