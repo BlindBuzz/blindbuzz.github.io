@@ -157,7 +157,8 @@ règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/
   2. **Relire à l'œil** (planches) : `refus.txt` (image fausse, ou qui écrit la réponse), `recadrer.txt` (clé gauche haut droite bas), `titres.txt` (clé|réponse|alias|niveau ; « -nom » retire un alias).
   3. `py -3 tools/jeux.py` (appelle `tools/pop.py`) -> `py -3 tools/upload_bank.py`. `py -3 tools/pop.py --check` = essai sans rien écrire. build_bank ne touche pas aux `pop-*`.
   Questions écrites à la main : `textes.txt` (rébus, devinettes, citations, proverbes), `prefectures.txt`. Originales : ne jamais recopier la base de Popsauce ni d'un autre quiz.
-- Robot : `node tests/e2e-jeux.mjs --only=pop [--online]`.
+- **Liens des images** : l'ouverture de la banque ne signe que les fichiers des musiques ; ceux de PopBuzz sont demandés une question à l'avance (`demanderImages` dans `bank.ts`, action `images` de la fonction).
+- Robot : `node tests/e2e-jeux.mjs --only=pop [--online | --cloud]`. **`--cloud` = vraie banque privée : à lancer avant de publier tout changement d'images** (la banque locale cache ce genre de panne).
 
 ## Salle de la soirée (23/12/2026, demande de Gabin : « si on crée une room elle reste pour toute la soirée »)
 Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du site : `src/room.ts` (singleton `room`, hook `useRoom()`).

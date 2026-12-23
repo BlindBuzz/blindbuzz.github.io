@@ -1,9 +1,9 @@
 // PopBuzz : une image (ou une devinette) apparaît, tout le monde écrit la réponse le plus vite possible. Autant d'essais qu'on veut.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { piocher } from '../apero/store';
 import { ids, useQuestion } from '../apero/tel';
 import { sfx } from '../audio';
-import { bankUrl } from '../bank';
+import { demanderImages, imageUrl } from '../bank';
 import { useLatest } from '../components/common';
 import { room, useRoom } from '../room';
 import type { LignePop } from './contenu';
@@ -20,7 +20,9 @@ interface S {
   trouves: Trouve[]; rates: { pid: string; v: string; n: number }[]; scores: Scores; vus: string[];
 }
 
-const imageDe = (q: QuestionPop): string | undefined => (q.l.f ? `geo/drapeaux/${q.l.f}.svg` : q.l.i?.length ? bankUrl(`covers/pop-${q.l.i[q.im % q.l.i.length]}.jpg`) : undefined);
+/** fichier privé de la question (rien pour un drapeau, un rébus, une devinette) */
+const fichierDe = (q?: QuestionPop | null): string | undefined => (q?.l.i?.length ? `covers/pop-${q.l.i[q.im % q.l.i.length]}.jpg` : undefined);
+const imageDe = (q: QuestionPop): string | undefined => { const f = fichierDe(q); return q.l.f ? `geo/drapeaux/${q.l.f}.svg` : f && imageUrl(f); };
 
 function Partie({ n, joueurs, o, c, fin }: PartieProps<O>) {
   const tout = useMemo(() => reservePop(c.pop), [c.pop]);
@@ -36,7 +38,14 @@ function Partie({ n, joueurs, o, c, fin }: PartieProps<O>) {
     return { m: 0, q, suiv, phase: 'q', debut: 0, fin: 0, trouves: [], rates: [], scores: {}, vus: suiv ? [...vus, clePop(suiv.l)] : vus };
   });
   const salle = useRoom();
-  const { l } = s.q, image = imageDe(s.q), theme = themePop(l.t), titre = l.q ?? theme.q;
+  // les liens privés de cette image et de la suivante (déjà là avec la banque locale)
+  const [, relire] = useState(0), fic = fichierDe(s.q), ficSuiv = fichierDe(s.suiv);
+  useEffect(() => {
+    let ici = true;
+    void demanderImages([fic, ficSuiv].filter((x) => x !== undefined)).then((neuf) => { if (neuf && ici) relire((x) => x + 1); });
+    return () => { ici = false; };
+  }, [fic, ficSuiv]);
+  const { l } = s.q, visuel = !!(l.f || fic), image = imageDe(s.q), theme = themePop(l.t), titre = l.q ?? theme.q;
   const J = ids(joueurs), gagne = Math.max(0, ...Object.values(s.scores)) >= o.but, derniere = gagne || !s.suiv;
   const trouve = (id: string) => s.trouves.find((t) => t.pid === id);
 
@@ -59,9 +68,9 @@ function Partie({ n, joueurs, o, c, fin }: PartieProps<O>) {
   const depart = useLatest(partir), saut = useLatest(() => avancer(true));
   useEffect(() => {
     if (s.debut || s.phase !== 'q') return;
-    const t = window.setTimeout(() => (image ? saut : depart).current(), image ? 7000 : 0);
+    const t = window.setTimeout(() => (visuel ? saut : depart).current(), visuel ? 7000 : 0);
     return () => clearTimeout(t);
-  }, [s.vus.length, s.m, s.debut, s.phase, image, depart, saut]);
+  }, [s.vus.length, s.m, s.debut, s.phase, visuel, image, depart, saut]);
   const prochaine = s.suiv ? imageDe(s.suiv) : undefined;
   useEffect(() => { if (prochaine) new Image().src = prochaine; }, [prochaine]);
 
@@ -100,9 +109,9 @@ function Partie({ n, joueurs, o, c, fin }: PartieProps<O>) {
       <section>
         <div className="jx-manche">Question <b>{s.m + 1}</b> · {theme.emoji} {theme.nom}</div>
         {s.phase === 'q' ? <h1 className="jx-question">{titre}</h1> : <h1 className="jx-question jx-pop-rep"><b className="pop">{l.r}</b>{l.d && <small>{l.d}</small>}</h1>}
-        <div className={`jx-pop-scene ${l.t} ${image ? '' : 'texte'}`}>
+        <div className={`jx-pop-scene ${l.t} ${visuel ? '' : 'texte'}`}>
           {image ? <img key={image} src={image} alt="Image à reconnaître" className={l.f ? 'drapeau' : ''} onLoad={partir} onError={() => avancer(true)} />
-            : <p className={l.t === 'emoji' ? 'rebus' : ''}>{l.x}</p>}
+            : !visuel && <p className={l.t === 'emoji' ? 'rebus' : ''}>{l.x}</p>}
         </div>
         {s.phase === 'q' ? <div className="jx-pop-rates" aria-live="off">{o.montrer && s.rates.map((r) => <span key={`${r.pid}${r.n}`}>{emoji(r.pid)} <s>{r.v}</s></span>)}</div>
           : <div className="jx-bas">

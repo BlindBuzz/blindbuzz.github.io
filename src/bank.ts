@@ -37,6 +37,28 @@ let signed: Record<string, string> = {};
 /** Adresse d'un fichier de la banque (audio, jaquette) */
 export const bankUrl = (rel?: string) => (rel ? signed[rel] ?? localUrl(rel) : '');
 
+/** Images de PopBuzz : trop nombreuses pour recevoir tous les liens à l'ouverture, on les demande au fil de la partie (`demanderImages`) */
+const images = new Map<string, { url: string; fin: number }>();
+/** Adresse d'une image de PopBuzz ; undefined tant que son lien n'est pas arrivé */
+export function imageUrl(rel: string): string | undefined {
+  if (!cloud) return localUrl(rel);
+  const x = images.get(rel);
+  return x && x.fin - Date.now() > 3600_000 ? x.url : undefined;
+}
+/** Demande les liens qui manquent ; vrai s'il y a du nouveau */
+export async function demanderImages(rels: string[]): Promise<boolean> {
+  const paths = rels.filter((r) => !imageUrl(r));
+  if (!paths.length) return false;
+  const { url, key } = getConfig();
+  try {
+    const r = await fetch(`${url}/functions/v1/buzzik-bank`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: key }, body: JSON.stringify({ action: 'images', code: getCode(), paths }) });
+    if (!r.ok) return false;
+    const d = (await r.json()) as { urls: Record<string, string>; expires: number };
+    for (const [k, u] of Object.entries(d.urls)) images.set(k, { url: u, fin: d.expires });
+    return true;
+  } catch { return false; }
+}
+
 /** Banque + état du verrou : need = code à taper, bad = code refusé, changed = le code gardé n'est plus le bon,
  *  error = pas de réseau / serveur */
 export type BankState = Bank & { locked?: 'need' | 'bad' | 'changed' | 'error' };

@@ -1,8 +1,8 @@
 // Joue en entier Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz ou PopBuzz avec 4 téléphones (salle de test). Captures : .tmp/shots/jeux-<jeu>-*.png
-// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop   [--online] (--online = vrai réseau Supabase ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
+// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop   [--online] (--online = vrai réseau Supabase ; --cloud = en plus, banque privée en ligne avec le code de .tmp/code-buzzik.txt ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
-const JEU = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? 'bluff', PAGE = JEU === 'drapeaux' ? 'geo' : JEU, ONLINE = process.argv.includes('--online'), Q = ONLINE ? '' : '?l=1';
+const JEU = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? 'bluff', PAGE = JEU === 'drapeaux' ? 'geo' : JEU, CLOUD = process.argv.includes('--cloud'), ONLINE = CLOUD || process.argv.includes('--online'), Q = ONLINE ? '' : '?l=1';
 const BASE = 'http://localhost:5230/';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +29,8 @@ const tient = async (p, nom) => { const d = await p.evaluate(() => [document.doc
 
 try {
   const hote = (await b.pages())[0]; surveille(hote, 'écran'); await hote.setViewport({ width: 1366, height: 768 });
-  await hote.goto(`${BASE}#/${PAGE}${Q}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  if (CLOUD) await hote.evaluateOnNewDocument((c) => localStorage.setItem('buzzik.code', c), fs.readFileSync('.tmp/code-buzzik.txt', 'utf8').trim());
+  await hote.goto(`${BASE}${CLOUD ? '?cloud' : ''}#/${PAGE}${Q}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const banque = await hote.evaluate(async () => { const x = await (await fetch('bank/bank.json')).json(); return { tracks: x.tracks.map((t) => ({ title: t.title, year: t.year })), jeux: x.jeux }; });
   await clic(hote, 'Ouvrir la salle', '.jx-salle button'); await voit(hote, '.salle-pin b');
   const pin = await hote.$eval('.salle-pin b', (e) => e.textContent);
@@ -232,6 +233,7 @@ try {
     verif(fini, 'personne n\'atteint 50 points'); verif(themes.every((t, i) => !i || t !== themes[i - 1]), `même thème de suite : ${themes}`); console.log(`  thèmes tirés : ${themes}`);
   }
 
+  if (CLOUD) verif((await hote.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/sign\/.*\/pop-/.test(r.name)).length)) > 0, 'aucune image venue de l\'espace privé');
   etape = 'podium'; await attends(hote, 'Fin de la partie'); await tous((p) => attends(p, 'Ton résultat'));
   await sleep(1800); await shot(hote, '9-podium'); await shot(tels[0], '9-tel'); await tient(hote, 'podium');
   const s = await hote.evaluate(() => JSON.parse(localStorage.getItem('buzzik.soiree'))); verif(s?.games === 1 && s.players.length === tels.length, `classement de la soirée : ${JSON.stringify(s)}`);

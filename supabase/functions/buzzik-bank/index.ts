@@ -2,6 +2,8 @@
 // Personne ne peut lire le bucket directement (aucune règle d'accès : seule la clé de service, ici, y accède).
 // - action « bank »  (code Buzzik, tapé une fois sur le grand écran) : renvoie bank.json + des liens temporaires (24 h)
 //   vers chaque musique et jaquette.
+// - action « images » (code Buzzik) : liens temporaires vers quelques images de PopBuzz, demandés pendant la partie (elles sont trop
+//   nombreuses pour être toutes signées à l'ouverture).
 // - actions « played-get », « played-add » (code Buzzik) : musiques déjà jouées, partagées entre les ordinateurs (played.json).
 // - actions « stats-get », « stats-add » (code Buzzik) : qui trouve quelle musique (stats.json) -> la difficulté s'ajuste.
 // - action « report » (code Buzzik) : signaler une erreur dans une fiche (reports/<horodatage>-<hasard>.json, 300 au plus).
@@ -57,6 +59,9 @@ async function same(a: string, b: string | undefined): Promise<boolean> {
 
 // Chemins acceptés : audio/<id>.mp3, covers/<id>.jpg, bank.json
 const SAFE = /^(bank\.json|audio\/[a-z0-9-]{1,120}\.mp3|covers\/[a-z0-9-]{1,120}\.jpg)$/;
+
+// Images de PopBuzz
+const POP = /^covers\/pop-[a-z0-9]{1,40}\.jpg$/;
 
 async function signAll(paths: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -146,6 +151,16 @@ Deno.serve(async (req) => {
       const paths = [...new Set(tracks.flatMap((t: any) => [t.audio, t.cover]).filter((p: unknown) => typeof p === "string" && SAFE.test(p)))] as string[];
       const urls = await signAll(paths);
       return reply(200, { bank, urls, expires: Date.now() + LINK_SECONDS * 1000 });
+    }
+
+    if (action === "images") {
+      if (!(await same(code, Deno.env.get("BUZZIK_CODE")))) {
+        await new Promise((r) => setTimeout(r, 800));
+        return reply(401, { error: "code" });
+      }
+      const images: string[] = Array.isArray(body.paths) ? body.paths.map(String) : [];
+      if (!images.length || images.length > 40 || images.some((p) => !POP.test(p))) return reply(400, { error: "chemins refusés" });
+      return reply(200, { urls: await signAll(images), expires: Date.now() + LINK_SECONDS * 1000 });
     }
 
     // ---- petites données partagées entre les ordinateurs des joueurs (code Buzzik) ----
