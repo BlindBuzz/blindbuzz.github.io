@@ -189,18 +189,19 @@ export interface PubState {
   gage?: PubGage;
 }
 
-// ---------- Salle de la soirée (entre les parties, et ApéroBuzz) ----------
+// ---------- Salle de la soirée (entre les parties, ApéroBuzz et les jeux de src/jeux) ----------
 
 /** Bouton proposé sur un téléphone */
 export interface OptionTel { v: string; label: string; emoji?: string; ton?: 'bon' | 'mauvais' }
 /** Ce qu'un seul joueur doit voir (mot secret, nombre, résultat personnel). `cache` = il faut toucher pour lire */
 export interface PriveTel { titre?: string; texte: string; sous?: string; cache?: boolean; options?: OptionTel[] }
 /**
- * Question d'ApéroBuzz : choix = boutons, nombre = 1 à 10, texte = une réponse à taper, chrono = chrono caché, buzz = premier arrivé, info = rien à faire.
+ * Question posée par la salle : choix = boutons, nombre = 1 à 10, texte = une réponse à taper, chrono = chrono caché, buzz = premier arrivé, info = rien à faire,
+ * carte = un point sur la carte du monde (« lat,lon »), dessin = une personne dessine et les autres buzzent (tout passe par `flux`).
  * `prive` ne part jamais dans l'état public : chaque part est envoyée à son joueur.
  */
 export interface QuestionTel {
-  k: 'choix' | 'nombre' | 'texte' | 'chrono' | 'buzz' | 'info';
+  k: 'choix' | 'nombre' | 'texte' | 'chrono' | 'buzz' | 'info' | 'carte' | 'dessin';
   titre: string;
   sous?: string;
   options?: OptionTel[];
@@ -210,8 +211,23 @@ export interface QuestionTel {
   joueurs?: string[];
   /** libellé du bouton du meneur (« Carte suivante ») */
   suite?: string;
+  /** texte : longueur permise (40 si absent) */
+  max?: number;
+  /** dessin : qui dessine, qui a la parole, qui vient de se tromper */
+  dessin?: { /** la même après un rechargement du grand écran : le téléphone retrouve son dessin */ cle: string; artiste: string; parole?: string; bloques: string[] };
   prive?: Record<string, PriveTel>;
 }
+/** Un trait, en coordonnées 0-1000. `p` = x1, y1, x2, y2… */
+export interface Trait { c: string; w: number; p: number[] }
+/**
+ * DrawBuzz, téléphone -> grand écran. trait = suite du trait `i` à partir de la coordonnée `o` (0 = tout le trait) ;
+ * etat = longueur de chaque trait (sert aussi à annuler et effacer) : le grand écran redemande ce qui manque.
+ */
+export type FluxTel =
+  | { k: 'trait'; i: number; o: number; c: string; w: number; p: number[] }
+  | { k: 'etat'; l: number[] }
+  | { k: 'buzz' }
+  | { k: 'juge'; ok: boolean; qui: string };
 export interface PubQ extends Omit<QuestionTel, 'prive'> {
   id: string;
   /** joueurs dont la réponse est arrivée (sans dire laquelle) */
@@ -255,6 +271,8 @@ export type Msg =
   /** ApéroBuzz : réponse à la question `id`, et « je n'ai pas reçu ma part privée » */
   | { t: 'rep'; pid: string; id: string; v: string }
   | { t: 'besoin'; pid: string }
+  /** DrawBuzz : traits, buzz et verdict, pour la question `id` */
+  | { t: 'flux'; pid: string; id: string; x: FluxTel }
   // télécommande -> animateur
   | { t: 'remote'; key: string; cmd: RemoteCmd }
   | { t: 'remote-hello'; key: string; rid: string }
@@ -268,6 +286,8 @@ export type Msg =
   /** salle de la soirée, hors partie de BlindBuzz / TimeBuzz */
   | { t: 'room'; s: PubRoom }
   | { t: 'prive'; to: string; id: string; pv: number; x: PriveTel }
+  /** DrawBuzz : traits perdus en route, à renvoyer */
+  | { t: 'retrait'; to: string; id: string; l: number[] }
   /** l'animateur a terminé la soirée */
   | { t: 'closed' }
   /** réponse privée pour la télécommande (« to » = identifiant de la télécommande) */

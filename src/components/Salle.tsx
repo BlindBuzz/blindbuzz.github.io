@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { room, useRoom } from '../room';
 import { Modal, QR, usePhoneBaseUrl } from './common';
 
-/** Bouton « salle de la soirée » en haut de toutes les pages de l'animateur : un seul code pour les trois jeux */
+/** Bouton « salle de la soirée » en haut de toutes les pages de l'animateur : un seul code pour tous les jeux */
 export function SalleBar() {
   const v = useRoom();
   const [ouvert, setOuvert] = useState(false);
@@ -31,12 +31,12 @@ export function SalleModal({ onClose }: { onClose: () => void }) {
           {v.local && <a className="small" href={url} target="_blank" rel="noreferrer">Mode test : ouvrir un joueur dans un nouvel onglet</a>}
         </div>
         <div className="col grow">
-          <p className="muted">Chacun scanne une seule fois. Les téléphones restent connectés toute la soirée et suivent tout seuls de BlindBuzz à TimeBuzz et ApéroBuzz.</p>
+          <p className="muted">Chacun scanne une seule fois. Les téléphones restent connectés toute la soirée et suivent tout seuls d'un jeu à l'autre.</p>
           <div className="salle-joueurs">
             {v.players.map((p) => (
               <div key={p.pid} className={`salle-j ${p.on ? '' : 'off'}`}>
                 <span>{p.emoji} <b>{p.name}</b>{!p.on && <small> en veille</small>}</span>
-                <button className={`btn btn-sm ${v.meneur === p.pid ? 'btn-primary' : 'btn-ghost'}`} title="Le meneur a le bouton « Suivant » sur son téléphone, dans ApéroBuzz" onClick={() => room.nommerMeneur(p.pid)}>⏭ Meneur</button>
+                <button className={`btn btn-sm ${v.meneur === p.pid ? 'btn-primary' : 'btn-ghost'}`} title="Le meneur a le bouton « Suivant » sur son téléphone" onClick={() => room.nommerMeneur(p.pid)}>⏭ Meneur</button>
                 <button className="btn btn-sm btn-ghost" aria-label={`Retirer ${p.name}`} onClick={() => { if (confirm(`Retirer ${p.name} de la salle ?`)) room.kick(p.pid); }}>✕</button>
               </div>
             ))}

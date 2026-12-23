@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { Msg, OptionTel, PriveTel, PubQ, PubRoom } from '../net/protocol';
 import type { NetStatus } from '../net/transport';
 import { appuiSuite } from '../room';
+import { DessinTel } from '../jeux/DessinTel';
+import { CarteTel } from '../jeux/Monde';
 
 export interface PriveRecu { id: string; pv: number; x: PriveTel }
+/** DrawBuzz : traits à renvoyer au grand écran */
+export interface Redemande { id: string; l: number[] }
 interface Moi { pid: string; name: string; emoji: string }
 
-/** Le téléphone dans la salle, hors partie de BlindBuzz / TimeBuzz : attente, ou question d'ApéroBuzz */
-export function SalleTel({ salle, me, prive, net, send, onQuitter, absent }: { absent: boolean; salle: PubRoom; me: Moi; prive: PriveRecu | null; net: NetStatus; send: (m: Msg) => void; onQuitter: () => void }) {
+/** Le téléphone dans la salle, hors partie de BlindBuzz / TimeBuzz : attente, ou question posée par la salle */
+export function SalleTel({ salle, me, prive, redemande, net, send, onQuitter, absent }: { redemande: Redemande | null; absent: boolean; salle: PubRoom; me: Moi; prive: PriveRecu | null; net: NetStatus; send: (m: Msg) => void; onQuitter: () => void }) {
   const { q, jeu } = salle;
   const moi = salle.players.find((p) => p.pid === me.pid);
   const n = salle.players.length;
@@ -27,7 +31,7 @@ export function SalleTel({ salle, me, prive, net, send, onQuitter, absent }: { a
             <p className="muted">Si la soirée continue, garde cette page ouverte : elle se réveille toute seule.</p>
             <button className="btn" onClick={onQuitter}>Entrer un autre code</button>
           </div>
-        ) : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} meneur={salle.meneur === me.pid} send={send} />
+        ) : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
           : (
             <div className="col center">
               <div className="big-emoji pop">{jeu ? jeu.emoji : me.emoji}</div>
@@ -42,7 +46,7 @@ export function SalleTel({ salle, me, prive, net, send, onQuitter, absent }: { a
   );
 }
 
-function Question({ q, me, prive, meneur, send }: { q: PubQ; me: Moi; prive: PriveRecu | null; meneur: boolean; send: (m: Msg) => void }) {
+function Question({ q, me, prive, redemande, joueurs, meneur, send }: { q: PubQ; me: Moi; prive: PriveRecu | null; redemande: Redemande | null; joueurs: PubRoom['players']; meneur: boolean; send: (m: Msg) => void }) {
   const [rep, setRep] = useState<string | null>(null);
   const recu = q.recu.includes(me.pid);
   const concerne = !q.pour || q.pour.includes(me.pid) || !!prive?.x.options;
@@ -67,20 +71,22 @@ function Question({ q, me, prive, meneur, send }: { q: PubQ; me: Moi; prive: Pri
   const fait = rep !== null || recu;
   const options = prive?.x.options ?? q.options;
   const total = (q.pour ?? q.joueurs)?.length ?? 0;
-  const actif = concerne && q.k !== 'info';
+  const actif = concerne && q.k !== 'info' && q.k !== 'dessin';
   return (
     <div className="col center tel-q">
       <h2>{q.titre}</h2>
       {q.sous && <p className="tel-sous">{q.sous}</p>}
-      {prive ? <Prive x={prive.x} /> : attendPrive && <p className="muted">Ça arrive…</p>}
+      {prive ? prive.x.texte && <Prive x={prive.x} /> : attendPrive && <p className="muted">Ça arrive…</p>}
       {actif && !fait && <>
         {q.k === 'choix' && options && <Choix options={options} onPick={repondre} />}
         {q.k === 'nombre' && <div className="ap-dix tel-dix">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} onClick={() => repondre(String(n))}>{n}</button>)}</div>}
-        {q.k === 'texte' && <Saisie onSend={repondre} />}
+        {q.k === 'texte' && <Saisie max={q.max ?? 40} onSend={repondre} />}
+        {q.k === 'carte' && <CarteTel onSend={repondre} />}
         {q.k === 'chrono' && <ChronoCache onSend={repondre} />}
         {q.k === 'buzz' && <button className="btn btn-primary tel-buzz" onPointerDown={() => repondre('buzz')}>J'ai trouvé !</button>}
       </>}
       {actif && fait && <div className="tel-fait pop">✅ {q.k === 'buzz' ? 'Buzz envoyé, regarde le grand écran' : 'C\'est envoyé'}{q.k !== 'buzz' && total > 1 && <small>{q.recu.length} réponse{q.recu.length > 1 ? 's' : ''} sur {total}</small>}</div>}
+      {q.k === 'dessin' && q.dessin && <DessinTel q={q} d={q.dessin} me={me.pid} joueurs={joueurs} redemande={redemande} send={send} />}
       {q.suite && meneur && <button className="btn btn-big tel-suite" onClick={() => { navigator.vibrate?.(20); send({ t: 'rep', pid: me.pid, id: q.id, v: appuiSuite(q) }); }}>⏭ {q.suite}</button>}
     </div>
   );
@@ -105,11 +111,11 @@ function Choix({ options, onPick }: { options: OptionTel[]; onPick: (v: string) 
     <button key={o.v} className={`btn btn-big ${o.ton === 'bon' ? 'btn-good' : o.ton === 'mauvais' ? 'btn-bad' : ''}`} onClick={() => onPick(o.v)}>{o.emoji && <span>{o.emoji}</span>} {o.label}</button>))}</div>;
 }
 
-function Saisie({ onSend }: { onSend: (v: string) => void }) {
+function Saisie({ max, onSend }: { max: number; onSend: (v: string) => void }) {
   const [t, setT] = useState('');
   return (
     <form className="tel-saisie" onSubmit={(e) => { e.preventDefault(); if (t.trim()) onSend(t.trim()); }}>
-      <input className="input input-big" value={t} maxLength={40} autoComplete="off" placeholder="Ta réponse" aria-label="Ta réponse" onChange={(e) => setT(e.target.value)} />
+      <input className="input input-big" value={t} maxLength={max} autoComplete="off" placeholder="Ta réponse" aria-label="Ta réponse" onChange={(e) => setT(e.target.value)} />
       <button className="btn btn-primary btn-big" disabled={!t.trim()}>Envoyer</button>
     </form>
   );

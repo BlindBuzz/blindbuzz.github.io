@@ -12,6 +12,7 @@ import { room } from './room';
 // chargé seulement quand on ouvre ApéroBuzz
 const AperoPage = lazy(() => import('./pages/Apero'));
 const QuizzPage = lazy(() => import('./pages/Quizz'));
+const PageJeu = lazy(() => import('./jeux/PageJeu'));
 
 // Adresses :
 //   #/            -> rejoindre une partie (téléphones) : saisir le PIN
@@ -22,8 +23,9 @@ const QuizzPage = lazy(() => import('./pages/Quizz'));
 //   #/edit/<id>   -> construire un blind test
 //   #/run/<id>    -> lancer une partie (grand écran)
 //   #/quizz       -> QuizzBuzz : choix des thèmes (la partie se joue ensuite dans #/run/<id>)
+//   #/avant, #/bluff, #/draw, #/mime, #/geo -> jeux à téléphones (src/jeux) ; ?l=1 = salle de test
 //   #/apero[/jeu] -> ApéroBuzz, mini-jeux de soirée
-const ANIMATEUR = ['host', 'banque', 'edit', 'run', 'apero', 'quizz'];
+const ANIMATEUR = ['host', 'banque', 'edit', 'run', 'apero', 'quizz', 'avant', 'bluff', 'draw', 'mime', 'geo'];
 
 export function App() {
   const { path, query } = useHashRoute();
@@ -38,6 +40,8 @@ export function App() {
     case 'edit': return <BankGate><EditorPage key={arg} testId={arg} /></BankGate>;
     case 'run': return <BankGate><HostPage key={arg} testId={arg} /></BankGate>;
     case 'quizz': return <BankGate><Suspense fallback={null}><QuizzPage /></Suspense></BankGate>;
+    case 'avant': case 'bluff': case 'draw': case 'mime': case 'geo':
+      return <BankGate><Suspense fallback={null}><PageJeu key={page} jeu={page} local={local} /></Suspense></BankGate>;
     case 'apero': return <BankGate><Suspense fallback={null}><AperoPage jeu={arg} /></Suspense></BankGate>;
     case 'r': return <RemotePage key={arg} pin={arg} local={local} k={query.get('k') ?? ''} />;
     case 'j': return <PlayerPage key={arg} pin={arg} local={local} />;

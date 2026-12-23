@@ -131,6 +131,21 @@ Une question = un `Track` sans audio (`category: 'quizz'`, `title` = réponse, `
 - Relecture complète faite le 23/12/2026 (toutes les questions, faits douteux vérifiés en ligne). Questions originales : ne jamais en recopier d'un autre quiz.
 - Test : `node tests/e2e-quizz.mjs --partie=suite` et `--partie=duel` (indépendants, à lancer en même temps, 40 s environ).
 
+## Jeux à téléphones (23/12/2026, demande de Gabin) : Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz
+Tout est dans `src/jeux/`. Un téléphone par personne, obligatoire. Page commune `PageJeu.tsx` (salle + réglages + podium + points de soirée), un jeu = un `JeuDef` (`commun.tsx`) ;
+règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/avant` (entrée depuis l'accueil de TimeBuzz), `#/bluff`, `#/draw`, `#/mime`, `#/geo` ; `?l=1` = salle de test.
+- État d'une partie = un seul objet (`useEtat`, clé `buzzik.jeu.etat`) : page rechargée -> « Reprendre la partie en cours ». Arrivée en cours de partie possible sauf Avant et Mime (`rejoint`).
+- **Avant ou après** : laquelle des deux œuvres est la plus ancienne ; 1 à 3 vies, l'écart se resserre (`ecartVoulu`, ramené à l'âge) ; si tout le monde se trompe, personne ne sort.
+- **BluffBuzz** : vérité 2 points, 1 point par personne piégée, vérité écrite du premier coup = 2 points sans voter ; bluffs identiques regroupés, leurres du jeu s'il y a moins de 4 réponses, dernière question double.
+- **DrawBuzz** (nom exact voulu par Gabin) : question `k: 'dessin'`, messages `flux` (traits par paquets de 250 ms ou plus : chaque message part à tous les téléphones, quota partagé avec Road2Fit) ;
+  le téléphone annonce la longueur de ses traits (`etat`), le grand écran redemande ce qui manque (`retrait`). Mots de `dessin.txt` + titres connus de la banque.
+- **MimeBuzz** : équipes, mêmes cartes en 3 manches (parler, un mot, mimer), la carte n'est que sur le téléphone de la personne qui fait deviner.
+- **GéoBuzz** : `k: 'carte'` (réponse « lat,lon ») et drapeaux (`pays.ts`, 197 pays, niveaux, familles de drapeaux ressemblants ; Tchad/Roumanie et Indonésie/Monaco valent l'un pour l'autre à l'écrit).
+  `public/geo/` est public : fond Natural Earth (domaine public) et drapeaux flag-icons (MIT), fabriqués par `tools/carte.mjs`.
+- **Textes PRIVÉS** (clé `jeux` de bank.json) : sources `.tmp/work/jeux/{bluff,dessin,mime,geo}.txt` -> `py -3 tools/jeux.py` (contrôle + coordonnées Wikidata, corrections dans `geo-corrections.json`) -> `py -3 tools/upload_bank.py`.
+  Anecdotes de BluffBuzz vérifiées en ligne le 23/12/2026 : toute nouvelle doit l'être aussi (une fausse « vraie réponse » casse le jeu).
+- Robot : `node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux [--online]` (indépendants, à lancer en même temps ; `--online` = vrai réseau).
+
 ## Salle de la soirée (23/12/2026, demande de Gabin : « si on crée une room elle reste pour toute la soirée »)
 Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du site : `src/room.ts` (singleton `room`, hook `useRoom()`).
 - Gardée 12 h dans `buzzik.room` (sessionStorage en mode test) ; un seul onglet la tient (`navigator.locks` ; l'onglet évincé affiche `SalleAilleurs`,

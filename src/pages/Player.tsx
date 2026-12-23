@@ -5,7 +5,7 @@ import { HintPill } from '../components/Hint';
 import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
-import { SalleTel, type PriveRecu } from '../components/SalleTel';
+import { SalleTel, type PriveRecu, type Redemande } from '../components/SalleTel';
 import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, QuestionLue, VerdictTournoi } from '../components/Epreuves';
 import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
@@ -126,6 +126,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
   // entre deux parties, et pendant ApéroBuzz : l'état de la salle remplace celui de la partie
   const [salle, setSalle] = useState<PubRoom | null>(null);
   const [prive, setPrive] = useState<PriveRecu | null>(null);
+  const [redemande, setRedemande] = useState<Redemande | null>(null);
   const enPartie = useRef(false);
   // même prénom qu'une personne absente : on demande « C'est toi ? » avant de reprendre sa place
   const [retour, setRetour] = useState<{ as: string; emoji?: string } | null>(null);
@@ -168,6 +169,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
         else if (m.v === 'non' || m.v === 'presque') navigator.vibrate?.(120);
       }
       if (m.t === 'prive') setPrive({ id: m.id, pv: m.pv, x: m.x });
+      if (m.t === 'retrait') setRedemande({ id: m.id, l: m.l });
       if (m.t === 'rejoin' && !neuf.current) setRetour((r) => (r?.as === m.as ? r : { as: m.as, emoji: m.emoji }));
       if (m.t === 'kick') onKicked();
     });
@@ -249,7 +251,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
     );
   }
 
-  if (!pub && salle) return <SalleTel absent={absent} salle={salle} me={me} prive={prive} net={net} send={send} onQuitter={quitter} />;
+  if (!pub && salle) return <SalleTel absent={absent} salle={salle} me={me} prive={prive} redemande={redemande} net={net} send={send} onQuitter={quitter} />;
 
   if (!pub) {
     return (

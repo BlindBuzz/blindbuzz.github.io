@@ -71,6 +71,7 @@ export function LibraryPage() {
           <div className="card time-banner glass">
             <h1>⏱️ Time<b>Buzz</b></h1>
             <p>Ici, <b>l'œuvre est affichée dès le début</b> : il faut trouver <b>l'année de sortie</b> ! Chacun tape une seule année sur son téléphone : plus on est proche, plus on marque.</p>
+            <button className="btn btn-big time-avant" onClick={() => go('/avant')}>⏳ Avant ou après ? <small>Lequel est sorti en premier ? Une erreur et c'est fini.</small></button>
           </div>
         )}
         <QuickStart tracks={bank?.tracks ?? []} />

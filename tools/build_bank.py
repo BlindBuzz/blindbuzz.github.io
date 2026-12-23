@@ -405,6 +405,8 @@ def main():
         apero.run()
         import quizz  # questions de QuizzBuzz (privées)
         quizz.run()
+        import jeux  # BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz (privés)
+        jeux.run()
 
     cats = {}
     for t in tracks:

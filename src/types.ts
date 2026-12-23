@@ -1,3 +1,4 @@
+import type { ContenuJeux } from './jeux/contenu';
 import type { Contenu } from './apero/contenu';
 import type { FamilleQuizzBrute, LigneLongue, MiniThemeBrut } from './quizz';
 
@@ -76,6 +77,8 @@ export interface Bank {
   quizz?: FamilleQuizzBrute[];
   quizzLongues?: LigneLongue[];
   quizzSuite?: MiniThemeBrut[];
+  /** contenus de BluffBuzz, DrawBuzz, MimeBuzz et GéoBuzz (privés aussi), src/jeux */
+  jeux?: ContenuJeux;
 }
 
 // ---------- Blind tests construits (stockés dans le navigateur de l'animateur) ----------

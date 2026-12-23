@@ -1,9 +1,10 @@
 // La salle de la soirée, côté grand écran : UN code pour toute la soirée, quel que soit le jeu.
 // Elle garde la connexion ouverte et la liste des joueurs ; chaque partie (BlindBuzz, TimeBuzz) s'y branche avec `attacher()`
-// puis s'en détache, et ApéroBuzz y pose des questions avec `poser()`. Les téléphones restent sur la même adresse #/j/<PIN>.
+// puis s'en détache ; ApéroBuzz et les jeux de src/jeux y posent des questions avec `poser()`. Les téléphones restent sur la même adresse #/j/<PIN>.
 import { useSyncExternalStore } from 'react';
 import { normalize } from './bank';
-import type { Msg, PriveTel, PubQ, PubRoom, QuestionTel } from './net/protocol';
+import { lirePoint } from './jeux/carte';
+import type { FluxTel, Msg, PriveTel, PubQ, PubRoom, QuestionTel } from './net/protocol';
 import { openTransport, type NetStatus, type Transport } from './net/transport';
 
 const KEY = 'buzzik.room';
@@ -61,6 +62,8 @@ export class Room {
   /** ce que fait le bouton « Suivant » du meneur, pour chaque question posée */
   private suites = new Map<string, () => void>();
   private derniereSuite = 0;
+  /** DrawBuzz écoute les traits et les buzz en direct */
+  private flux: ((pid: string, x: FluxTel) => void) | null = null;
 
   constructor(private ouvrirCanal: (pin: string, local: boolean) => Transport = openTransport) {}
 
@@ -278,8 +281,13 @@ export class Room {
     if (m.t === 'leave') { this.oter(m.pid); this.jeu?.msg(m); this.change(); return; }
     if (m.t === 'besoin') { if (p) this.envoyerPrive(m.pid); return; }
     if (m.t === 'rep') { if (p) this.repondre(m.pid, String(m.id), String(m.v)); return; }
+    if (m.t === 'flux') { if (p && !this.jeu && this.q?.id === m.id && m.x && (!this.q.def.joueurs || this.q.def.joueurs.includes(m.pid))) this.flux?.(m.pid, m.x); return; }
     this.jeu?.msg(m);
   }
+
+  /** DrawBuzz : reçoit les messages en direct de la question en cours (null = plus rien) */
+  surFlux(f: ((pid: string, x: FluxTel) => void) | null) { this.flux = f; }
+  redemanderTraits(to: string, l: number[]) { if (this.q && !this.jeu) this.t?.send({ t: 'retrait', to, id: this.q.id, l }); }
 
   // ---------- questions d'ApéroBuzz ----------
 
@@ -363,8 +371,9 @@ export function reponseValide(def: QuestionTel, pid: string, v: string): string 
   switch (def.k) {
     case 'nombre': return /^([1-9]|10)$/.test(v) ? v : null;
     case 'chrono': { const n = Number(v); return Number.isFinite(n) && n >= 0.4 && n < 300 ? n.toFixed(2) : null; }
-    case 'texte': { const s = v.trim().slice(0, 40); return s || null; }
+    case 'texte': { const s = v.trim().slice(0, def.max ?? 40); return s || null; }
     case 'buzz': return 'buzz';
+    case 'carte': return lirePoint(v) ? v : null;
     default: return null;
   }
 }
