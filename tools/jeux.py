@@ -1,4 +1,4 @@
-"""Contenus de BluffBuzz, DrawBuzz, MimeBuzz et GéoBuzz : vérifie .tmp/work/jeux/*.txt et les range dans bank.json (clé « jeux »).
+"""Contenus de BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz et PopBuzz (tools/pop.py) : vérifie .tmp/work/jeux/*.txt et les range dans bank.json (clé « jeux »).
 
 Usage : py -3 tools/jeux.py [--check]      puis py -3 tools/upload_bank.py
 Textes PRIVÉS comme les autres (jamais dans le dépôt public). Coordonnées des lieux : Wikidata (P625), gardées dans geo-coords.json.
@@ -151,11 +151,16 @@ def run() -> None:
         return
     pb = []
     c = {'v': 1, 'bluff': bluff(pb), 'dessin': mots('dessin.txt', pb), 'mime': mots('mime.txt', pb), 'geo': geo(pb)}
+    import pop  # PopBuzz : questions en images
+    if pop.POP.exists():
+        c['pop'], octets = pop.construire(pb)
     if pb:
         raise SystemExit('À corriger :\n' + '\n'.join(pb))
     if '--check' not in sys.argv:
         bank = json.loads(BANK.read_text(encoding='utf-8'))
         bank['jeux'] = c
+        if 'pop' in c:
+            pop.ranger(octets)
         BANK.write_text(json.dumps(bank, ensure_ascii=False, indent=1), encoding='utf-8')
     print('Contenus vérifiés :', {k: len(v) for k, v in c.items() if k != 'v'})
 

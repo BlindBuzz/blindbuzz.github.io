@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { normalize } from './bank';
 import { lirePoint } from './jeux/carte';
-import type { FluxTel, Msg, PriveTel, PubQ, PubRoom, QuestionTel } from './net/protocol';
+import type { FluxTel, Msg, PriveTel, PubQ, PubRoom, QuestionTel, Verdict } from './net/protocol';
 import { openTransport, type NetStatus, type Transport } from './net/transport';
 
 const KEY = 'buzzik.room';
@@ -288,6 +288,9 @@ export class Room {
   /** DrawBuzz : reçoit les messages en direct de la question en cours (null = plus rien) */
   surFlux(f: ((pid: string, x: FluxTel) => void) | null) { this.flux = f; }
   redemanderTraits(to: string, l: number[]) { if (this.q && !this.jeu) this.t?.send({ t: 'retrait', to, id: this.q.id, l }); }
+
+  /** PopBuzz : verdict d'un essai, pour son téléphone */
+  avis(to: string, n: number, v: Verdict, pts?: number) { if (this.q && !this.jeu) this.t?.send({ t: 'avis', to, id: this.q.id, n, v, pts }); }
 
   // ---------- questions d'ApéroBuzz ----------
 

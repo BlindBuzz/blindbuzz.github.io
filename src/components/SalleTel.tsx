@@ -4,6 +4,7 @@ import type { NetStatus } from '../net/transport';
 import { appuiSuite } from '../room';
 import { DessinTel } from '../jeux/DessinTel';
 import { CarteTel } from '../jeux/Monde';
+import { PopTel, type Avis } from '../jeux/PopTel';
 
 export interface PriveRecu { id: string; pv: number; x: PriveTel }
 /** DrawBuzz : traits à renvoyer au grand écran */
@@ -11,7 +12,7 @@ export interface Redemande { id: string; l: number[] }
 interface Moi { pid: string; name: string; emoji: string }
 
 /** Le téléphone dans la salle, hors partie de BlindBuzz / TimeBuzz : attente, ou question posée par la salle */
-export function SalleTel({ salle, me, prive, redemande, net, send, onQuitter, absent }: { redemande: Redemande | null; absent: boolean; salle: PubRoom; me: Moi; prive: PriveRecu | null; net: NetStatus; send: (m: Msg) => void; onQuitter: () => void }) {
+export function SalleTel({ salle, me, prive, redemande, avis, net, send, onQuitter, absent }: { avis: Avis | null; redemande: Redemande | null; absent: boolean; salle: PubRoom; me: Moi; prive: PriveRecu | null; net: NetStatus; send: (m: Msg) => void; onQuitter: () => void }) {
   const { q, jeu } = salle;
   const moi = salle.players.find((p) => p.pid === me.pid);
   const n = salle.players.length;
@@ -31,7 +32,8 @@ export function SalleTel({ salle, me, prive, redemande, net, send, onQuitter, ab
             <p className="muted">Si la soirée continue, garde cette page ouverte : elle se réveille toute seule.</p>
             <button className="btn" onClick={onQuitter}>Entrer un autre code</button>
           </div>
-        ) : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
+        ) : q?.k === 'pop' && q.pop && dedans ? <PopTel q={q} me={me.pid} avis={avis} meneur={salle.meneur === me.pid} send={send} />
+          : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
           : (
             <div className="col center">
               <div className="big-emoji pop">{jeu ? jeu.emoji : me.emoji}</div>

@@ -3,12 +3,58 @@ import { describe, expect, it } from 'vitest';
 import type { Track } from '../types';
 import { reponseValide } from '../room';
 import { distance, fmtKm, lirePoint, pointsCarte, versLat, versLon, versX, versY } from './carte';
-import type { LigneBluff } from './contenu';
+import type { LigneBluff, LignePop } from './contenu';
 import { comparer, recevoirTrait } from './DessinTel';
 import { aide, aTrouve, bilanAvant, bilanCarte, choisirPaire, choixDrapeau, drapeauJuste, ecartReel, equipesDe, habiller, motsDeLaBanque, nbCartes, ordreRevelation, places, pointsBluff, pointsRapidite, preparerVote, reserveAvant } from './logic';
 import { FAMILLES_DRAPEAUX, PAYS } from './pays';
+import { clePop, filtrerPop, formesPop, jugerPop, pointsPop, reservePop, secondes, themeSuivant, THEMES_POP } from './popRegles';
 
 const t = (id: string, year: number, plus: Partial<Track> = {}): Track => ({ id, title: `Titre ${id}`, category: 'film', difficulty: 1, year, ...plus });
+
+describe('PopBuzz', () => {
+  const l: LignePop[] = [{ t: 'film', n: 1, r: 'Rocky III', a: ["Rocky 3 : L'Œil du tigre"] }, { t: 'film', n: 1, r: 'Rocky II' }, { t: 'film', n: 2, r: 'Le Dîner de cons' }, { t: 'pays', n: 1, r: 'Iran', x: '?' }, { t: 'pays', n: 3, r: 'Irak', x: '?' }, { t: 'jeu', n: 1, r: 'Super Mario Bros.', a: ['Mario'] }];
+  const f = formesPop(l), juge = (i: number, d: string) => jugerPop(l[i], d, f.get(l[i].t));
+  it('tolère les fautes, les accents, les espaces, les chiffres romains', () => {
+    for (const d of ['rocky 3', 'Rocky III', 'rocky iii', 'rocki 3']) expect(juge(0, d), d).toBe('ok');
+    for (const d of ['diner de con', 'le diner de cons', 'dinerdecons', 'dinner de cons']) expect(juge(2, d), d).toBe('ok');
+    for (const d of ['mario', 'supermario bros', 'super mario bros']) expect(juge(5, d), d).toBe('ok');
+  });
+  it('ne confond pas deux réponses voisines', () => {
+    expect(juge(0, 'Rocky 2')).toBe('non');
+    expect(juge(1, 'rocky 3')).toBe('non');
+    expect(juge(3, 'irak')).toBe('non');
+    expect(juge(4, 'iran')).toBe('non');
+    expect(juge(3, 'iran')).toBe('ok');
+    expect(juge(2, '')).toBe('non');
+  });
+  it('points : 10 au plus rapide, puis de moins en moins, jamais zéro', () => {
+    expect([undefined, 0, 900, 1100, 8500, 30000].map((e) => pointsPop(2000 + (e ?? 0), e === undefined ? undefined : 2000, false))).toEqual([10, 9, 9, 8, 1, 1]);
+    expect(pointsPop(9000, 1000, true)).toBe(10);
+    expect(secondes(2345)).toBe('2,3 s');
+  });
+  it('thèmes et niveaux : drapeaux compris, jamais deux fois le même thème de suite', () => {
+    const tout = reservePop(l);
+    expect(tout).toHaveLength(l.length + 197);
+    expect(filtrerPop(tout, ['film'], 1).map((x) => x.r)).toEqual(['Rocky III', 'Rocky II']);
+    expect(filtrerPop(tout, [], 3)).toHaveLength(tout.length);
+    for (let i = 0; i < 200; i++) expect(themeSuivant(tout, 'film')).not.toBe('film');
+    expect(themeSuivant(l.slice(0, 2), 'film')).toBe('film');
+    expect(themeSuivant([], 'film')).toBeNull();
+    expect(clePop(l[0])).toBe(clePop({ t: 'jeu', n: 1, r: 'rocky 3' }));
+  });
+  it('la vraie banque : chaque réponse est acceptée, et aucune autre du même thème', () => {
+    if (!existsSync('public/bank/bank.json')) return;
+    const b = JSON.parse(readFileSync('public/bank/bank.json', 'utf8')).jeux?.pop as LignePop[] | undefined;
+    if (!b) return;
+    const formes = formesPop(b), ids = THEMES_POP.map((x) => x.id as string);
+    for (const x of b) {
+      expect(ids, x.r).toContain(x.t);
+      expect([1, 2, 3], x.r).toContain(x.n);
+      for (const d of [x.r, ...(x.a ?? [])]) expect(jugerPop(x, d, formes.get(x.t)), `${x.t} ${x.r} <- ${d}`).toBe('ok');
+      for (const h of x.i ?? []) if (!existsSync(`public/bank/covers/pop-${h}.jpg`)) throw new Error(`image absente : ${x.r}`);
+    }
+  });
+});
 
 describe('Avant ou après', () => {
   const films = Array.from({ length: 80 }, (_, i) => t(`f${i}x`, 1940 + i, { title: `Film ${String.fromCharCode(65 + (i % 26))}${'z'.repeat(i / 26)}` }));

@@ -1,5 +1,5 @@
-// Joue en entier Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz ou GéoBuzz avec 4 téléphones (salle de test). Captures : .tmp/shots/jeux-<jeu>-*.png
-// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux   [--online] (--online = vrai réseau Supabase ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
+// Joue en entier Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz ou PopBuzz avec 4 téléphones (salle de test). Captures : .tmp/shots/jeux-<jeu>-*.png
+// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop   [--online] (--online = vrai réseau Supabase ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 const JEU = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? 'bluff', PAGE = JEU === 'drapeaux' ? 'geo' : JEU, ONLINE = process.argv.includes('--online'), Q = ONLINE ? '' : '?l=1';
@@ -197,12 +197,47 @@ try {
     }
   }
 
+  if (JEU === 'pop') {
+    const PAYS = await hote.evaluate(async () => (await import('/src/jeux/pays.ts')).PAYS), vues = new Set(), themes = [];
+    await clic(hote, 'Expert', '.seg-btn'); await clic(hote, '^50 points', '.seg-btn'); await clic(hote, '^15 s', '.seg-btn'); await clic(hote, 'Aussi sur', '.seg-btn');
+    await clic(hote, 'Lancer la partie');
+    const essai = async (p, v) => { await p.type('.tel-saisie input', v); await clic(p, 'Envoyer'); };
+    let fini = false;
+    for (let m = 1; m <= 25 && !fini; m++) {
+      etape = `question ${m}`; await phase(`Question ${m}\\b`); await voit(hote, '.jx-pop-chrono .ring');
+      const { src, x } = await hote.evaluate(() => { const i = document.querySelector('.jx-pop-scene img'); return { src: i?.complete && i.naturalWidth ? i.src : i ? 'pas chargée' : '', x: document.querySelector('.jx-pop-scene p')?.textContent }; });
+      const h = /pop-([a-z0-9]+)\.jpg/.exec(src)?.[1], dr = /drapeaux\/(\w\w)\.svg/.exec(src)?.[1];
+      const L = dr ? { t: 'pays', r: PAYS.find((q) => q[0] === dr)[1] } : banque.jeux.pop.find((q) => (h ? q.i?.includes(h) : q.x === x));
+      if (!L) throw new Error(`${etape} : question inconnue ${src} ${x}`);
+      verif(!vues.has(L.r), `« ${L.r} » deux fois`); vues.add(L.r); themes.push(L.t);
+      await tous((p) => p.waitForFunction((s, y) => document.querySelector('.tel-pop')?.dataset.pop === 'q' && (s ? document.querySelector('.tel-pop img')?.src === s : document.body.innerText.includes(y)), { timeout: 9000, polling: 50 }, src, x ?? '').catch(async () => { throw new Error(`${etape} : téléphone en retard : ${await texte(p)}`); }));
+      if (m === 1) { await shot(hote, '1-question'); await shot(tels[0], '1-tel'); verif((await tient(hote, 'question')) <= 1, 'la question déborde en hauteur'); }
+      if (m === 3) { etape = 'arrivée en cours'; const e = await entrer('Emma'); NOMS.push('Emma'); await voit(e, '.tel-pop input'); etape = `question ${m}`; }
+      if (m === 4) {
+        etape = 'écran rechargé'; await hote.reload({ waitUntil: 'domcontentloaded' }); await clic(hote, 'Reprendre la partie'); await voit(hote, '.jx-pop-scene'); await sleep(ONLINE ? 2500 : 300); await tous((p) => voit(p, '.tel-pop[data-pop="q"] input')); etape = `question ${m}`;
+      }
+      if (m === 2) { // personne ne trouve
+        await essai(tels[1], 'zzzz blabla'); await attends(tels[1], 'Pas « zzzz blabla »'); await attends(hote, 'zzzz blabla'); await clic(hote, 'Montrer la réponse');
+        await attends(hote, "Personne n'a trouvé"); await tous((p) => attends(p, 'Pas trouvé cette fois'));
+      } else {
+        await essai(tels[1], 'qqqq raté'); await attends(tels[1], 'Pas « qqqq raté »');
+        for (const p of tels) { await essai(p, L.r); await voit(p, '.tel-pop[data-pop="ok"], .tel-pop[data-pop="r"]').catch(() => { throw new Error(`${etape} : « ${L.r} » refusé`); }); }
+        await attends(hote, 'Alice a trouvé en'); verif((await texte(hote)).includes(L.r), 'réponse non affichée');
+        const pts = await Promise.all(tels.map(async (p) => Number(/\+(\d+)/.exec(await texte(p))?.[1]))); verif(pts[0] === 10 && pts.every((v, i) => !i || (v >= 1 && v <= Math.min(9, pts[i - 1]))), `points : ${pts}`);
+      }
+      if (m === 1) { await shot(hote, '2-reponse'); await shot(tels[0], '2-tel'); verif((await tient(hote, 'réponse')) <= 1, 'la réponse déborde en hauteur'); }
+      if (m > 1 && m < 6) await shot(hote, `3-exemple${m}`);
+      fini = /Voir le podium/.test(await texte(hote)); await clic(m % 2 ? hote : tels[0], 'Suivante|Voir le podium').catch(() => {}); // passe aussi tout seul
+    }
+    verif(fini, 'personne n\'atteint 50 points'); verif(themes.every((t, i) => !i || t !== themes[i - 1]), `même thème de suite : ${themes}`); console.log(`  thèmes tirés : ${themes}`);
+  }
+
   etape = 'podium'; await attends(hote, 'Fin de la partie'); await tous((p) => attends(p, 'Ton résultat'));
   await sleep(1800); await shot(hote, '9-podium'); await shot(tels[0], '9-tel'); await tient(hote, 'podium');
   const s = await hote.evaluate(() => JSON.parse(localStorage.getItem('buzzik.soiree'))); verif(s?.games === 1 && s.players.length === tels.length, `classement de la soirée : ${JSON.stringify(s)}`);
-  etape = 'rejouer'; await clic(tels[0], 'Rejouer'); await attends(hote, JEU === 'mime' ? 'Les équipes' : 'Manche 1\\b');
+  etape = 'rejouer'; await clic(tels[0], 'Rejouer'); await attends(hote, JEU === 'mime' ? 'Les équipes' : JEU === 'pop' ? 'Question 1\\b' : 'Manche 1\\b');
   await clic(hote, 'Quitter'); await attends(hote, 'Reprendre la partie'); await tous((p) => attends(p, 'Tout se passe sur le grand écran'));
-} catch (e) { errors.push(e.message); }
+} catch (e) { errors.push(e.message.startsWith(etape) ? e.message : `${etape} : ${e.message}`); }
 await b.close();
 console.log(errors.length ? `ÉCHEC (${JEU})\n- ${[...new Set(errors)].slice(0, 12).join('\n- ')}` : `OK : ${JEU} joué jusqu'au podium`);
 process.exit(errors.length ? 1 : 0);

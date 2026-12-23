@@ -197,11 +197,11 @@ export interface OptionTel { v: string; label: string; emoji?: string; ton?: 'bo
 export interface PriveTel { titre?: string; texte: string; sous?: string; cache?: boolean; options?: OptionTel[] }
 /**
  * Question posée par la salle : choix = boutons, nombre = 1 à 10, texte = une réponse à taper, chrono = chrono caché, buzz = premier arrivé, info = rien à faire,
- * carte = un point sur la carte du monde (« lat,lon »), dessin = une personne dessine et les autres buzzent (tout passe par `flux`).
+ * carte = un point sur la carte du monde (« lat,lon »), dessin = une personne dessine et les autres buzzent, pop = autant d'essais qu'on veut (tout passe par `flux`).
  * `prive` ne part jamais dans l'état public : chaque part est envoyée à son joueur.
  */
 export interface QuestionTel {
-  k: 'choix' | 'nombre' | 'texte' | 'chrono' | 'buzz' | 'info' | 'carte' | 'dessin';
+  k: 'choix' | 'nombre' | 'texte' | 'chrono' | 'buzz' | 'info' | 'carte' | 'dessin' | 'pop';
   titre: string;
   sous?: string;
   options?: OptionTel[];
@@ -215,6 +215,8 @@ export interface QuestionTel {
   max?: number;
   /** dessin : qui dessine, qui a la parole, qui vient de se tromper */
   dessin?: { /** la même après un rechargement du grand écran : le téléphone retrouve son dessin */ cle: string; artiste: string; parole?: string; bloques: string[] };
+  /** PopBuzz : essais libres (par `flux`), qui a trouvé, puis la réponse (`rep`) */
+  pop?: { but: number; scores: Record<string, number>; trouves: { pid: string; pts: number }[]; texte?: string; image?: string; rep?: string; info?: string };
   prive?: Record<string, PriveTel>;
 }
 /** Un trait, en coordonnées 0-1000. `p` = x1, y1, x2, y2… */
@@ -227,7 +229,9 @@ export type FluxTel =
   | { k: 'trait'; i: number; o: number; c: string; w: number; p: number[] }
   | { k: 'etat'; l: number[] }
   | { k: 'buzz' }
-  | { k: 'juge'; ok: boolean; qui: string };
+  | { k: 'juge'; ok: boolean; qui: string }
+  /** PopBuzz : un essai ; `n` = son numéro, le même quand il est renvoyé */
+  | { k: 'essai'; n: number; v: string };
 export interface PubQ extends Omit<QuestionTel, 'prive'> {
   id: string;
   /** joueurs dont la réponse est arrivée (sans dire laquelle) */
@@ -288,6 +292,8 @@ export type Msg =
   | { t: 'prive'; to: string; id: string; pv: number; x: PriveTel }
   /** DrawBuzz : traits perdus en route, à renvoyer */
   | { t: 'retrait'; to: string; id: string; l: number[] }
+  /** PopBuzz : verdict de l'essai `n` */
+  | { t: 'avis'; to: string; id: string; n: number; v: Verdict; pts?: number }
   /** l'animateur a terminé la soirée */
   | { t: 'closed' }
   /** réponse privée pour la télécommande (« to » = identifiant de la télécommande) */

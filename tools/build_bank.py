@@ -393,7 +393,7 @@ def main():
         # fichiers qui ne servent plus (démo, extraits fusionnés depuis)
         keep = {t['audio'] for t in tracks} | {t['cover'] for t in tracks}
         for f in list((BANK / 'audio').iterdir()) + list((BANK / 'covers').iterdir()):
-            if f'{f.parent.name}/{f.name}' not in keep:
+            if f'{f.parent.name}/{f.name}' not in keep and not f.name.startswith('pop-'):  # pop-… : images de PopBuzz, gérées par tools/pop.py
                 f.unlink()
         reg_path.write_text(json.dumps({t['id']: reg[t['id']] for t in tracks}, ensure_ascii=False, indent=0), encoding='utf-8')
         tracks.sort(key=lambda t: (t['category'], norm(t['title'])))

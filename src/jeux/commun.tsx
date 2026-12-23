@@ -12,14 +12,14 @@ export interface LigneFin { cle: string; emoji: string; nom: string; score: numb
 export interface Resultat { lignes: LigneFin[]; soiree: { name: string; score: number }[]; mots: Record<string, string> }
 export interface PartieProps<O> { n: string; joueurs: Joueur[]; o: O; c: ContenuJeux; tracks: Track[]; fin: (r: Resultat) => void }
 export interface JeuDef<O> {
-  id: 'avant' | 'bluff' | 'draw' | 'mime' | 'geo';
+  id: 'avant' | 'bluff' | 'draw' | 'mime' | 'geo' | 'pop';
   nom: string; logo: [string, string]; emoji: string; accroche: string;
   min: number;
   /** on peut entrer en cours de partie */
   rejoint: boolean;
   regles: string[];
   defaut: O;
-  Options: (p: { o: O; set: (o: O) => void; joueurs: number }) => ReactNode;
+  Options: (p: { o: O; set: (o: O) => void; joueurs: number; c: ContenuJeux }) => ReactNode;
   Partie: (p: PartieProps<O>) => ReactNode;
 }
 

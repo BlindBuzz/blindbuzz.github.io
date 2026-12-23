@@ -5,6 +5,7 @@ const JEUX = [
   { id: 'blind', nom: 'BlindBuzz', emoji: '🎵', aide: 'On cherche le titre de la musique' },
   { id: 'time', nom: 'TimeBuzz', emoji: '⏱️', aide: "On cherche l'année de sortie" },
   { id: 'quizz', nom: 'QuizzBuzz', emoji: '🧠', aide: 'Culture générale au buzzer' },
+  { id: 'pop', nom: 'PopBuzz', emoji: '🍿', aide: 'Une image : écris ce que c\'est avant tout le monde' },
   { id: 'bluff', nom: 'BluffBuzz', emoji: '🎭', aide: 'Invente une fausse réponse et piège les autres' },
   { id: 'draw', nom: 'DrawBuzz', emoji: '🎨', aide: 'Une personne dessine, les autres buzzent' },
   { id: 'mime', nom: 'MimeBuzz', emoji: '🤸', aide: 'En équipes : on parle, un seul mot, puis on mime' },

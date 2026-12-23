@@ -100,7 +100,7 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
 
 ## ApéroBuzz (23/12/2026, demande de Gabin : 3e onglet, mini-jeux de soirée)
-20 mini-jeux (`#/apero`, `#/apero/<jeu>`), jouables sur un seul écran partagé OU avec un téléphone par joueur (voir « Salle de la soirée »). Onglets des quatre jeux : `components/AppSwitch.tsx`.
+20 mini-jeux (`#/apero`, `#/apero/<jeu>`), jouables sur un seul écran partagé OU avec un téléphone par joueur (voir « Salle de la soirée »). Onglets de tous les jeux : `components/AppSwitch.tsx`.
 - `src/apero/jeux.ts` = liste des jeux (en ajouter un ici) ; `games/{Cartes,Vite,Bluff,Hasard}.tsx` ; `logic.ts` (règles pures, testées) ;
   `core.ts` (texte des cartes : `{A}` `{B}` = prénoms, `[boit 2]` = dose, suit le réglage gorgées / sans alcool et la force, 6 au plus) ; `store.ts` (`buzzik.apero.*`).
 - **Textes PRIVÉS (choix de Gabin)** : jamais dans le dépôt (public). Source `.tmp/work/apero/` (`listes.json` + cartes dans `vedettes.mjs`)
@@ -144,7 +144,20 @@ règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/
   `public/geo/` est public : fond Natural Earth (domaine public) et drapeaux flag-icons (MIT), fabriqués par `tools/carte.mjs`.
 - **Textes PRIVÉS** (clé `jeux` de bank.json) : sources `.tmp/work/jeux/{bluff,dessin,mime,geo}.txt` -> `py -3 tools/jeux.py` (contrôle + coordonnées Wikidata, corrections dans `geo-corrections.json`) -> `py -3 tools/upload_bank.py`.
   Anecdotes de BluffBuzz vérifiées en ligne le 23/12/2026 : toute nouvelle doit l'être aussi (une fausse « vraie réponse » casse le jeu).
-- Robot : `node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux [--online]` (indépendants, à lancer en même temps ; `--online` = vrai réseau).
+- Robot : `node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop [--online]` (indépendants, à lancer en même temps ; `--online` = vrai réseau).
+
+## PopBuzz (23/12/2026, demande de Gabin : « blindtest visuel » inspiré de Popsauce)
+`#/pop`, un `JeuDef` comme les autres jeux à téléphones : `src/jeux/Pop.tsx` (grand écran), `PopTel.tsx` (téléphone), `popRegles.ts` (règles pures, testées dans `jeux.test.ts`).
+- Une image (ou un rébus emoji, une devinette, un drapeau) apparaît, chacun écrit autant d'essais qu'il veut. Premier = 10 points, ensuite 9 moins 1 par seconde de retard, 1 au moins. Premier à 50 / 100 / 150.
+  16 thèmes (`THEMES_POP`), 3 niveaux, jamais deux fois la même réponse dans une partie (`clePop`) ni deux fois le même thème de suite. Le chrono part quand l'image est affichée ; image introuvable après 7 s = question remplacée.
+- Essais = messages `flux` (`k: 'essai'`), verdict renvoyé à ce seul téléphone par `room.avis` ; un essai sans verdict est renvoyé. `jugerPop` : fautes tolérées, mais pas une autre réponse du même thème (Iran / Irak) ni un autre numéro (Rocky 2 / 3).
+- **Questions et images PRIVÉES** : clé `jeux.pop` de bank.json (`LignePop` dans `contenu.ts`), images `covers/pop-<empreinte>.jpg` (600 px, environ 80 Mo en tout : quota partagé). Sources `.tmp/work/pop/`.
+  1. `py -3 tools/pop_images.py ecrans|jeux|wiki|persos|logos` cherche les images (Cinemeta, Steam, Wikipédia, AniList, TVmaze…) -> `img/` + `trouve-*.json`. **Une seule étape « wiki / persos » à la fois** : Wikipédia bloque sinon (429).
+     `ecrans-tt.txt` = identifiant IMDb donné à la main, `pages.txt` = page Wikipédia ou numéro Steam. `node tools/pop_logos.mjs` (PowerShell) = logos et silhouettes de pays.
+  2. **Relire à l'œil** (planches) : `refus.txt` (image fausse, ou qui écrit la réponse), `recadrer.txt` (clé gauche haut droite bas), `titres.txt` (clé|réponse|alias|niveau ; « -nom » retire un alias).
+  3. `py -3 tools/jeux.py` (appelle `tools/pop.py`) -> `py -3 tools/upload_bank.py`. `py -3 tools/pop.py --check` = essai sans rien écrire. build_bank ne touche pas aux `pop-*`.
+  Questions écrites à la main : `textes.txt` (rébus, devinettes, citations, proverbes), `prefectures.txt`. Originales : ne jamais recopier la base de Popsauce ni d'un autre quiz.
+- Robot : `node tests/e2e-jeux.mjs --only=pop [--online]`.
 
 ## Salle de la soirée (23/12/2026, demande de Gabin : « si on crée une room elle reste pour toute la soirée »)
 Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du site : `src/room.ts` (singleton `room`, hook `useRoom()`).

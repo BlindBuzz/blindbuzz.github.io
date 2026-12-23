@@ -16,13 +16,15 @@ import type { Bank } from '../types';
 import { AVANT } from './Avant';
 import { BLUFF } from './Bluff';
 import { ecrireJeu, lireJeu, type JeuDef, type LigneFin, type Resultat } from './commun';
+import type { ContenuJeux } from './contenu';
 import { DRAW } from './Draw';
 import { GEO } from './Geo';
 import { places } from './logic';
 import { MIME } from './Mime';
+import { POP } from './Pop';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const JEUX = Object.fromEntries([AVANT, BLUFF, DRAW, MIME, GEO].map((j) => [j.id, j])) as unknown as Record<string, JeuDef<any>>;
+const JEUX = Object.fromEntries([AVANT, BLUFF, DRAW, MIME, GEO, POP].map((j) => [j.id, j])) as unknown as Record<string, JeuDef<any>>;
 
 const CLE = 'buzzik.jeu.partie';
 interface Lance { jeu: string; n: string; at: number; joueurs: Joueur[]; o: unknown; r?: Resultat }
@@ -39,7 +41,7 @@ export default function PageJeu({ jeu, local }: { jeu: string; local: boolean })
   const salle = useRoom();
   useEffect(() => {
     // liens gardés d'avant l'arrivée de ces jeux : on redemande la banque une fois
-    void loadBank().then((d) => (d.jeux ? d : loadBank(true))).then((d) => { setB(d.jeux ? d : null); setPret(true); });
+    void loadBank().then((d) => (d.jeux?.pop ? d : loadBank(true))).then((d) => { setB(d.jeux ? d : null); setPret(true); });
   }, []);
   useEffect(() => { if (salle.statut === 'active') room.annoncer({ nom: x.nom, emoji: x.emoji }); }, [salle.statut, x]);
   useEffect(() => () => room.annoncer(undefined), []);
@@ -53,13 +55,13 @@ export default function PageJeu({ jeu, local }: { jeu: string; local: boolean })
   if (!pret) return <div className="app"><div className="page center muted">Chargement du jeu…</div></div>;
   if (!b?.jeux) return <div className="app"><Haut x={x} /><div className="page narrow center"><div className="big-emoji">📡</div><h2>Le jeu n'a pas pu être chargé</h2><p className="muted">Vérifie la connexion Internet, puis recharge la page.</p><button className="btn btn-primary" onClick={() => location.reload()}>Recharger</button></div></div>;
   if (ouvert && l) return <Table key={l.n} x={x} l={l} b={b} garder={garder} quitter={() => setOuvert(false)} rejouer={lancer} assez={presents.length >= x.min} />;
-  return <Reglages x={x} o={o} setO={majO} local={local} lancer={lancer} presents={presents} reprendre={l && !l.r ? () => { sfx.unlock(); setOuvert(true); } : undefined} />;
+  return <Reglages x={x} c={b.jeux} o={o} setO={majO} local={local} lancer={lancer} presents={presents} reprendre={l && !l.r ? () => { sfx.unlock(); setOuvert(true); } : undefined} />;
 }
 
 type Def = JeuDef<object>;
 const Haut = ({ x }: { x: Def }) => <div className="toolbar"><a className="logo" href={`#/${x.id}`}>{x.logo[0]}<b>{x.logo[1]}</b></a><AppSwitch page={x.id === 'avant' ? 'time' : x.id} /><span className="spacer" /><SalleBar /></div>;
 
-function Reglages({ x, o, setO, local, lancer, presents, reprendre }: { x: Def; o: object; setO: (o: object) => void; local: boolean; lancer: () => void; presents: Joueur[]; reprendre?: () => void }) {
+function Reglages({ x, c, o, setO, local, lancer, presents, reprendre }: { x: Def; c: ContenuJeux; o: object; setO: (o: object) => void; local: boolean; lancer: () => void; presents: Joueur[]; reprendre?: () => void }) {
   const v = useRoom();
   const base = usePhoneBaseUrl();
   const url = `${base}#/j/${v.pin}${v.local ? '?l=1' : ''}`;
@@ -84,7 +86,7 @@ function Reglages({ x, o, setO, local, lancer, presents, reprendre }: { x: Def; 
           </section>
           <section className="card glass jx-config">
             <div className="chips">{presents.map((j) => <span key={j.id} className="ap-att ok">{j.emoji} {j.name}</span>)}{!presents.length && <span className="muted">En attente des téléphones…</span>}</div>
-            <div className="jx-options"><x.Options o={o} set={setO} joueurs={presents.length} /></div>
+            <div className="jx-options"><x.Options o={o} set={setO} joueurs={presents.length} c={c} /></div>
             <button className="btn btn-primary btn-big jx-lancer" disabled={manque > 0} onClick={lancer}>▶ Lancer la partie</button>
             {manque > 0 && <p className="muted small">Il faut au moins {x.min} téléphones connectés (encore {manque}).</p>}
             <ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul>
