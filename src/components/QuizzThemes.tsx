@@ -6,18 +6,18 @@ import type { Difficulty } from '../types';
 export const NOMBRES = [10, 20, 30, 50, 0];
 
 /** Choisir un ou plusieurs thèmes, les niveaux et le nombre de questions (accueil de QuizzBuzz et « Changer de thème ») */
-export function QuizzThemes({ quizz, bouton, onJouer }: { quizz: Quizz; bouton: string; onJouer: (c: ChoixQuizz) => void }) {
+export function QuizzThemes({ quizz, bouton, onJouer, onNombre }: { quizz: Quizz; bouton: string; onJouer: (c: ChoixQuizz) => void; onNombre?: (n: number) => void }) {
   const tous = useMemo(() => quizz.familles.flatMap((f) => f.themes), [quizz]);
   const [c, setC] = useState<ChoixQuizz>(() => { const l = lireChoix(); return { ...l, themes: l.themes.filter((id) => tous.some((t) => t.id === id)) }; });
   const [q, setQ] = useState('');
-  const maj = (p: Partial<ChoixQuizz>) => { const n = { ...c, ...p }; setC(n); garderChoix(n); };
+  const maj = (p: Partial<ChoixQuizz>) => { const n = { ...c, ...p }; setC(n); garderChoix(n); if (p.nombre !== undefined) onNombre?.(p.nombre); };
   const basculer = (id: string) => maj({ themes: c.themes.includes(id) ? c.themes.filter((x) => x !== id) : [...c.themes, id] });
   const cherche = normalize(q);
   const dispo = (c.themes.length ? tous.filter((t) => c.themes.includes(t.id)) : tous).reduce((s, t) => s + c.niveaux.reduce((a, d) => a + t.parNiveau[d], 0), 0);
   return (
     <div className="col qz">
       <div className="card glass qz-options">
-        <div><h3>Questions</h3><div className="seg">{NOMBRES.map((n) => <button key={n} className={`seg-btn ${c.nombre === n ? 'on' : ''}`} onClick={() => maj({ nombre: n })}>{n || '∞'}</button>)}</div></div>
+        <div><h3>Questions de buzz</h3><div className="seg">{NOMBRES.map((n) => <button key={n} className={`seg-btn ${c.nombre === n ? 'on' : ''}`} onClick={() => maj({ nombre: n })}>{n || '∞'}</button>)}</div></div>
         <div><h3>Niveaux</h3><div className="chips">{([1, 2, 3] as Difficulty[]).map((d) => {
           const on = c.niveaux.includes(d);
           return <button key={d} aria-pressed={on} className={`chip-btn qz-n${d} ${on ? 'on' : ''}`} onClick={() => {
@@ -30,7 +30,7 @@ export function QuizzThemes({ quizz, bouton, onJouer }: { quizz: Quizz; bouton: 
         <h2>🎯 Les thèmes <small className="muted">{tous.length}</small></h2>
         <input className="theme-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔎 Chercher un thème (Zelda, histoire…)" />
       </div>
-      <p className="muted small qz-aide">Touche un ou plusieurs thèmes pour les mélanger. Aucun choisi : tous les thèmes sont en jeu.</p>
+      <p className="muted small qz-aide">Touche un ou plusieurs thèmes pour les mélanger. Aucun choisi : tous les thèmes sont en jeu. Le face à face suit tes thèmes ; « 4 à la suite » a les siens, plus pointus.</p>
       {quizz.familles.map((f) => {
         const l = f.themes.filter((t) => !cherche || normalize(`${t.nom} ${f.nom}`).includes(cherche));
         if (!l.length) return null;

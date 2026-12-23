@@ -46,7 +46,7 @@ export function setCode(c: string) { try { if (c) localStorage.setItem(CODE_KEY,
 
 const tidy = (b: Partial<Bank>): Bank => {
   const stats = localStats();
-  return { version: 1, updated: b.updated, apero: b.apero, quizz: b.quizz, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
+  return { version: 1, updated: b.updated, apero: b.apero, quizz: b.quizz, quizzLongues: b.quizzLongues, quizzSuite: b.quizzSuite, tracks: Array.isArray(b.tracks) ? b.tracks.map((t) => ({
     ...t, genres: genresOf(t), baseDifficulty: t.difficulty, difficulty: playedDifficulty(t.difficulty, stats[t.id]),
   })) : [] };
 };
@@ -89,7 +89,8 @@ async function fromCloud(fromMemory: boolean): Promise<BankState> {
   // même onglet rechargé : on réutilise les liens déjà reçus (le navigateur garde alors musiques et jaquettes en cache)
   if (fromMemory) {
     try {
-      const keep = JSON.parse(sessionStorage.getItem(SESSION) ?? 'null') as (CloudData & { code: string }) | null;
+      const [debut, ...reste] = (sessionStorage.getItem(SESSION) ?? 'null').split('\n');
+      const keep = JSON.parse(reste.length ? reste.join('\n').split('\t').join(debut) : debut) as (CloudData & { code: string }) | null;
       if (keep && keep.code === code && keep.expires - Date.now() > 3600_000) return useLinks(keep);
     } catch { /* ignore */ }
   }
@@ -107,7 +108,10 @@ async function fromCloud(fromMemory: boolean): Promise<BankState> {
     }
     if (!r.ok) throw new Error(String(r.status));
     const d = (await r.json()) as CloudData;
-    try { sessionStorage.setItem(SESSION, JSON.stringify({ ...d, code })); } catch { /* trop gros : tant pis */ }
+    // la place est comptée (environ 5 millions de caractères) : le début commun des liens n'est écrit qu'une fois
+    const debut = /^https:\/\/[^"\\\s]+\/sign\/buzzik\//.exec(Object.values(d.urls)[0] ?? '')?.[0];
+    const texte = JSON.stringify({ ...d, code });
+    try { sessionStorage.setItem(SESSION, debut ? `${debut}\n${texte.split(debut).join('\t')}` : texte); } catch { /* trop gros : tant pis */ }
     return useLinks(d);
   } catch {
     clearTimeout(refresh);

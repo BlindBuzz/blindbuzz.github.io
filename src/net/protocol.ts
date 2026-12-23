@@ -1,9 +1,13 @@
 import type { Trophy } from '../game/trophies';
-import type { Category, Difficulty, GameMode, TypedScoring } from '../types';
+import type { Category, Difficulty, Epreuve, GameMode, TypedScoring } from '../types';
 
 // ---------- Ce que voient les téléphones (jamais la réponse avant la révélation) ----------
 
-export type Phase = 'lobby' | 'intro' | 'listen' | 'buzz' | 'reveal' | 'scores' | 'end';
+/**
+ * QuizzBuzz ajoute : epreuve = annonce d'une épreuve ; et pour « 4 à la suite » : grille = choix du thème,
+ * serie = les questions s'enchaînent, bilan = résultat de ce tour
+ */
+export type Phase = 'lobby' | 'intro' | 'listen' | 'buzz' | 'reveal' | 'scores' | 'end' | 'epreuve' | 'grille' | 'serie' | 'bilan';
 
 /** Manche spéciale d'une musique */
 export type SpecialKind = 'double' | 'rapide' | 'flash' | 'bonus' | 'final';
@@ -91,6 +95,27 @@ export interface PubEncore {
   on: boolean;
 }
 
+/** « 4 à la suite » : la grille des thèmes (`pris` = qui l'a joué), puis le tour en cours */
+export interface PubGrille { pid: string; arbitre?: string; choix?: number; themes: { titre: string; emoji: string; pris?: string }[] }
+export interface PubSerie {
+  pid: string;
+  /** qui valide les réponses sur son téléphone (la personne elle-même si elle joue seule) */
+  arbitre?: string;
+  titre: string; emoji: string;
+  /** numéro de la question : un verdict donné pour une autre question est ignoré */
+  n: number;
+  niveau: number;
+  /** bonnes réponses d'affilée en ce moment, et la meilleure série du tour */
+  suite: number; mieux: number;
+  q?: string;
+  /** la question d'avant : sa réponse et le verdict */
+  dernier?: { r: string; ok: boolean };
+  /** au bilan : points gagnés */
+  pts?: number;
+}
+/** Face à face : seulement les indices déjà lus (et celui qui commence), et le temps de lecture écoulé à l'heure `now` */
+export interface PubLecture { indices: string[]; ecoule: number; points: number }
+
 export interface PubState {
   pin: string;
   title: string;
@@ -123,6 +148,13 @@ export interface PubState {
   target?: 'annee' | 'culture';
   /** QuizzBuzz : thème annoncé dès l'intro, texte de la question à partir de l'écoute */
   question?: { theme: string; emoji: string; text?: string };
+  /** QuizzBuzz : épreuve en cours (`k` = rang dans la partie, 0 = première, sur `n`) */
+  epreuve?: { id: Epreuve; k: number; n: number };
+  grille?: PubGrille;
+  serie?: PubSerie;
+  lecture?: PubLecture;
+  /** face à face : qui joue (absent = tout le monde) */
+  duel?: string[];
   /** TimeBuzz : l'œuvre affichée dès le début (intro, écoute), sans l'année */
   shown?: ShownCard;
   /** TimeBuzz : joueurs qui ont déjà donné leur année (sans dire laquelle) */
@@ -199,6 +231,9 @@ export type Msg =
   | { t: 'buzz'; pid: string }
   | { t: 'peek'; pid: string }
   | { t: 'judge'; pid: string; ok: boolean; plus?: boolean }
+  /** 4 à la suite : thème choisi dans la grille ; verdict de l'arbitre sur la question `n` */
+  | { t: 'theme'; pid: string; i: number }
+  | { t: 'juge'; pid: string; ok: boolean; n: number }
   | { t: 'guess'; pid: string; text: string; gid: number }
   | { t: 'team'; pid: string; team: number }
   | { t: 'react'; pid: string; e: string }
@@ -213,7 +248,7 @@ export type Msg =
   | { t: 'remote-report'; key: string; text: string }
   // animateur -> téléphones (« to » = un seul joueur)
   | { t: 'state'; s: PubState }
-  | { t: 'answer'; to: string; card: Card }
+  | { t: 'answer'; to: string; card: Card; /** 4 à la suite : numéro de la question */ n?: number }
   | { t: 'verdict'; to: string; gid: number; v: Verdict; pts?: number }
   | { t: 'rejoin'; to: string; as: string; emoji?: string }
   | { t: 'kick'; to: string }

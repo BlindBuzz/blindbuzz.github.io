@@ -17,6 +17,8 @@ import type { PubGage, PubPlayer, PubState } from '../net/protocol';
 import { room, useRoom } from '../room';
 import { SalleAilleurs } from '../components/Salle';
 import { getSoiree, resetSoiree } from '../soiree';
+import { AnnonceEpreuve, Bilan, Dernier, Grille, Marches, Nom, PointsDuel, QuestionLue } from '../components/Epreuves';
+import { EPREUVES, planEpreuves } from '../game/epreuves';
 import { getTest, rememberSettings, saveTest, listTests } from '../storage';
 import { reportTrack } from '../cloud';
 import { QUIZZ_PRET } from '../components/AppSwitch';
@@ -53,7 +55,7 @@ export function HostPage({ testId }: { testId: string }) {
     const v = room.ouvrir({ local: restore?.local ?? local, pin: restore?.pin });
     if (restore) room.absorber(restore.players);
     const g = new HostGame(test, byId, pioche, {
-      pin: v.pin, local: v.local, trackIds: restore?.trackIds ?? ids, transport: room.attacher(), players: room.presents(), remoteKey: room.remoteKey,
+      pin: v.pin, local: v.local, trackIds: restore?.trackIds ?? ids, transport: room.attacher(), players: room.presents(), remoteKey: room.remoteKey, quizz: quizz ?? undefined,
       restore: restore && { ...restore, pin: v.pin, remoteKey: room.remoteKey },
     });
     g.onSfx = (k, pid) => (k === 'buzz' ? buzzSound(pid) : sfx[k]());
@@ -257,7 +259,8 @@ function Stage({ game }: { game: HostGame }) {
       <header className="stage-top">
         <div className="logo">{pub.target === 'annee' ? 'Time' : pub.target === 'culture' ? 'Quizz' : 'Blind'}<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
-        {inGame && <div className="stage-count">{pub.target ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
+        {inGame && pub.epreuve && pub.epreuve.n > 1 && <div className="stage-count">{EPREUVES[pub.epreuve.id].emoji} {EPREUVES[pub.epreuve.id].nom}</div>}
+        {inGame && !['epreuve', 'grille', 'serie', 'bilan'].includes(pub.phase) && !(pub.epreuve?.id === 'suite') && <div className="stage-count">{pub.target ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
         <div className="stage-pin" title={joinUrl}>
           {inGame && <QR text={joinUrl} size={54} />}
@@ -280,6 +283,10 @@ function Stage({ game }: { game: HostGame }) {
           {pub.phase === 'intro' && <Intro pub={pub} />}
           {(pub.phase === 'listen' || pub.phase === 'buzz') && <Listen pub={pub} game={game} audioState={v.track?.audio ? audioState : 'silent'} />}
           {pub.phase === 'reveal' && <Reveal pub={pub} onReport={v.track ? openReport : undefined} />}
+          {pub.phase === 'epreuve' && <AnnonceEpreuve pub={pub} />}
+          {pub.phase === 'grille' && <Grille key={pub.grille?.pid} pub={pub} onChoisir={(i) => game.choisirTheme(i)} />}
+          {pub.phase === 'serie' && <Serie pub={pub} game={game} />}
+          {pub.phase === 'bilan' && <Bilan pub={pub} />}
           {pub.phase === 'scores' && <Scores pub={pub} />}
           {pub.phase === 'end' && <End pub={pub} game={game} />}
         </div>
@@ -289,8 +296,8 @@ function Stage({ game }: { game: HostGame }) {
         <footer className="stage-foot">
           <div className="strip">
             {pub.players.map((p) => (
-              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid)} color={teamColor(p.team)}
-                hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid}>
+              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid) || (!!pub.duel && !pub.duel.includes(p.pid))} color={teamColor(p.team)}
+                hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid || (pub.grille ?? pub.serie)?.pid === p.pid}>
                 {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette manche">🔒</span>}
                 {pub.mode === 'ecrit' && pub.phase === 'listen' && (pub.target === 'annee' ? pub.answered?.includes(p.pid) : pub.found.some((f) => f.pid === p.pid)) && <span>✅</span>}
               </PlayerChip>
@@ -298,7 +305,7 @@ function Stage({ game }: { game: HostGame }) {
           </div>
           <div className="controls">
             <button className="btn" onClick={() => game.togglePause()} title="Espace">{paused ? '▶ Reprendre' : '⏸ Pause'}</button>
-            <button className="btn" onClick={() => game.skip()} title="Flèche droite">⏭ {pub.phase === 'listen' || pub.phase === 'buzz' ? 'Révéler' : 'Suivant'}</button>
+            <button className="btn" onClick={() => game.skip()} title="Flèche droite">⏭ {pub.phase === 'listen' || pub.phase === 'buzz' ? 'Révéler' : pub.phase === 'serie' ? 'Finir ce tour' : 'Suivant'}</button>
             {pub.phase === 'listen' && <button className="btn" onClick={() => game.moreTime(10)}>+10 s</button>}
             <label className="vol" title="Volume">🔊<input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} /></label>
             <button className="btn btn-ghost" onClick={() => { if (confirm('Terminer la partie maintenant ?')) game.endGame(); }}>⏹ Terminer</button>
@@ -350,7 +357,7 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
           {pub.target === 'annee'
             ? <><b>⏱️ TimeBuzz : trouve l'année !</b><span>L'œuvre est affichée. Tape l'année de sortie sur ton téléphone (une seule réponse !). Plus tu es proche, plus tu marques (jusqu'à {pub.rules.maxPoints} pts).</span></>
             : pub.target === 'culture'
-            ? <><b>🧠 QuizzBuzz : culture générale au buzzer</b><span>Le premier qui buzze répond à voix haute. Facile : 1 point, moyen : 2, difficile : 3. Mauvaise réponse : bloqué pour la question.</span></>
+            ? <><b>🧠 QuizzBuzz</b>{planEpreuves(game.settings.epreuves, !!game.test.infinite).map((e) => <span key={e}><b>{EPREUVES[e].emoji} {EPREUVES[e].nom}</b> : {EPREUVES[e].regle}</span>)}</>
             : pub.mode === 'buzzer'
             ? <><b>🔴 Mode buzzer</b><span>Le premier qui buzze répond à voix haute. Bonne réponse : +{pub.rules.pointsRight} pts. Mauvaise : bloqué pour la musique.</span></>
             : <><b>⌨️ Réponse écrite</b><span>Tape le nom du film, de la série, du jeu… sur ton téléphone. Tous ceux qui trouvent marquent{pub.rules.typedScoring === 'fixe' ? '' : ', les plus rapides marquent plus'}.</span></>}
@@ -430,6 +437,8 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
     <div className="listen">
       {pub.target === 'annee' && pub.shown ? (
         <div className="shown-zone"><CardView card={pub.shown} big /></div>
+      ) : pub.lecture ? (
+        <QuestionLue pub={pub} />
       ) : pub.question ? (
         <div className={`qz-question zoom-in ${(pub.question.text?.length ?? 0) > 95 ? 'long' : ''}`}>{pub.question.text}</div>
       ) : (
@@ -441,11 +450,12 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
       </div>
       )}
       <div className="listen-info">
-        {listening && <Ring left={left} total={pub.dur} size={150} />}
+        {pub.lecture ? <PointsDuel pub={pub} /> : listening && <Ring left={left} total={pub.dur} size={150} />}
         <div className="listen-hint">
           {audioState === 'loading' && listening ? '⏳ Ça charge…'
             : audioState === 'error' ? '⚠️ Fichier audio introuvable'
             : pub.target === 'annee' ? '⏱️ En quelle année est-ce sorti ? Tapez-la sur votre téléphone !'
+            : pub.duel ? <>{pub.duel.map((pid, i) => <span key={pid}>{i > 0 && ' contre '}<Nom p={pub.players.find((p) => p.pid === pid)} /></span>)}</>
             : pub.mode === 'buzzer' ? '🔴 Buzzez dès que vous savez !' : '⌨️ Écrivez le titre sur votre téléphone !'}
         </div>
         {pub.target === 'annee' && (
@@ -470,6 +480,7 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
             <div className="buzz-emoji">{buzzer.emoji}</div>
             <div className="buzz-name">{buzzer.name}</div>
             {pub.question?.text && <div className="buzz-question">{pub.question.text}</div>}
+            {pub.lecture && <div className="buzz-question">Pour {pub.lecture.points} point{pub.lecture.points > 1 ? 's' : ''}</div>}
             {pub.buzzer.stage === 'speak' ? (
               <>
                 <div className="buzz-shh">🤫 Silence ! À toi de répondre</div>
@@ -486,6 +497,29 @@ function Listen({ pub, game, audioState }: { pub: PubState; game: HostGame; audi
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** « 4 à la suite » : les questions s'enchaînent, l'arbitre valide sur son téléphone (ou ici) */
+function Serie({ pub, game }: { pub: PubState; game: HostGame }) {
+  const s = pub.serie!;
+  const left = useLeft(pub);
+  const sec = Math.ceil(left / 1000);
+  const paused = pub.pausedLeft !== undefined;
+  useEffect(() => { if (!paused && sec >= 1 && sec <= 5) sfx.tick(); }, [sec, paused]);
+  const arbitre = pub.players.find((p) => p.pid === s.arbitre);
+  return (
+    <div className="qz-serie">
+      <div className="qz-serie-haut"><Nom p={pub.players.find((p) => p.pid === s.pid)} /><span className="qz-serie-theme">{s.emoji} {s.titre}</span></div>
+      <div className="qz-serie-ligne"><Marches s={s} /><Ring left={left} total={pub.dur} size={120} /></div>
+      <div key={s.n} className="qz-question zoom-in">{s.q}</div>
+      <Dernier s={s} />
+      <div className="row center-row">
+        <button className="btn btn-good" onClick={() => game.jugerSuite(true, s.n)}>✅ Bonne réponse</button>
+        <button className="btn btn-bad" onClick={() => game.jugerSuite(false, s.n)}>❌ Faux ou « je passe »</button>
+      </div>
+      <small className="muted">{arbitre && s.arbitre !== s.pid ? `⚖️ ${arbitre.name} vérifie les réponses sur son téléphone` : 'La réponse est sur le téléphone ou la télécommande'}</small>
     </div>
   );
 }
@@ -664,7 +698,7 @@ function EndPodium({ pub }: { pub: PubState }) {
           <div key={p.pid} className={`podium-col p${[2, 1, 3][i]}`} style={cssVars({ '--delay': `${delayOf(p)}ms` })}>
             <div className="podium-e">{p.emoji}</div>
             <div className="podium-n" style={pub.teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</div>
-            <div className="podium-s">{p.score} pts</div>
+            <div className="podium-s">{p.score} pt{p.score > 1 ? 's' : ''}</div>
             <div className="podium-block">{[2, 1, 3][i]}</div>
           </div>
         ))}

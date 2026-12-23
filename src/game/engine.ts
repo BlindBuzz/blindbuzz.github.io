@@ -1,15 +1,17 @@
 import { acceptedAnswers, bankUrl, checkAnswer, normalize } from '../bank';
+import type { MiniTheme, QuestionSuite, Quizz } from '../quizz';
 import { pushResult, reportTrack } from '../cloud';
 import { roundRate } from '../difficulty';
 import { pickGage } from '../gages';
-import { markPlayed, matches, pickTracks, shuffle } from '../generate';
-import type { Card, Msg, PubEncore, Phase, PubGage, PubState, PubWrong, PubYearRes, RemoteCmd, ShownCard, SpecialKind, Verdict } from '../net/protocol';
+import { markPlayed, matches, moinsJoues, pickTracks, shuffle } from '../generate';
+import type { Card, Msg, PubEncore, Phase, PubGage, PubGrille, PubLecture, PubSerie, PubState, PubWrong, PubYearRes, RemoteCmd, ShownCard, SpecialKind, Verdict } from '../net/protocol';
 import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
-import { DEFAULT_SETTINGS, isQuizz, isTime, type BlindTest, type Category, type Filters, type GameSettings, type Track } from '../types';
+import { DEFAULT_SETTINGS, isQuizz, isTime, type BlindTest, type Category, type Epreuve, type Filters, type GameSettings, type Track } from '../types';
 import { ageFactor, artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
+import { APRES_LECTURE, BUT_SUITE, choisirArbitre, choisirQuestion, duellistes, dureeLecture, indiceA, niveauSuite, planEpreuves, pointsDuel, pointsSuite, prochainJoueur } from './epreuves';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -32,6 +34,13 @@ const RECLAIM_MS = 8000;
 const GUESS_COOLDOWN = 700;
 const REACT_COOLDOWN = 800;
 const SPECIAL_INTRO_MS = 1600;
+const EPREUVE_MS = 9000;
+const GRILLE_MS = 30000;
+/** thème choisi : 3, 2, 1 avant la première question */
+const PRET_MS = 3600;
+const BILAN_MS = 7000;
+/** l'indice suivant part un peu en avance : il est déjà là quand la lecture y arrive */
+const AVANCE_INDICE_MS = 700;
 /** « Encore ! » : la fiche ne dure jamais plus que ça, même si l'extrait est très long */
 const ENCORE_MAX_MS = 90000;
 
@@ -87,6 +96,19 @@ interface GameS {
   gage?: PubGage;
   /** la partie a déjà été ajoutée au classement de la soirée */
   recorded?: boolean;
+  /** QuizzBuzz : les épreuves. `trackIds` = questions du buzz, puis celles du face à face à partir de `nBuzz` */
+  qz?: { plan: Epreuve[]; k: number; base: string[]; nBuzz: number; /** l'épreuve est finie, on montre le classement */ fin?: boolean; duel?: string[]; suite?: SuiteS };
+}
+
+/** « 4 à la suite » */
+interface SuiteS {
+  grille: { id: string; pris?: string }[];
+  /** joueurs passés, et combien de fois chacun a arbitré */
+  faits: string[]; arbitres: Record<string, number>;
+  pid: string; arbitre?: string; choix?: number;
+  n: number; q?: string; posees: string[]; suite: number; mieux: number;
+  dernier?: { r: string; ok: boolean };
+  resultats: { pid: string; titre: string; mieux: number; pts: number }[];
 }
 
 export interface HostView {
@@ -114,6 +136,7 @@ export class HostGame {
   /** réglages complétés par les valeurs par défaut (anciens blind tests, anciennes sauvegardes) */
   private cfg: GameSettings;
   /** ce que contient la partie (catégories, répliques) : calculé une fois par liste, sert à l'étiquette des musiques */
+  private quizz?: Quizz;
   private mix: GameMix = { multiCat: false, hasReplique: false };
   /** effets sonores demandés à l'écran (buzz, bonne réponse…) ; `pid` = qui a buzzé */
   onSfx: (kind: 'buzz' | 'good' | 'bad' | 'found' | 'tick' | 'join', pid?: string) => void = () => {};
@@ -128,9 +151,12 @@ export class HostGame {
       pin: string; local: boolean; trackIds: string[]; restore?: GameS;
       /** salle de la soirée : canal prêté, joueurs déjà connectés, clé de la télécommande gardée toute la soirée */
       transport?: Transport; players?: { pid: string; name: string; emoji: string; lastSeen: number }[]; remoteKey?: string;
+      /** QuizzBuzz : questions longues et mini-thèmes */
+      quizz?: Quizz;
     },
   ) {
     this.cfg = { ...DEFAULT_SETTINGS, ...test.settings };
+    this.quizz = opts.quizz;
     // TimeBuzz : réponse écrite uniquement (une seule année par joueur), jamais de buzzer
     if (isTime(this.cfg)) this.cfg.mode = 'ecrit';
     this.s = opts.restore ?? {
@@ -211,7 +237,9 @@ export class HostGame {
 
   /** points d'une bonne réponse au buzzer : réglage de la partie, ou niveau de la question en QuizzBuzz (1 / 2 / 3) */
   private valeur(): number {
-    return isQuizz(this.cfg) ? this.track()?.difficulty ?? 1 : this.settings.pointsRight;
+    const t = this.track();
+    if (t?.indices) return pointsDuel(indiceA(t.indices, this.elapsedMs()), t.indices.length);
+    return isQuizz(this.cfg) ? t?.difficulty ?? 1 : this.settings.pointsRight;
   }
 
   pub(): PubState {
@@ -222,15 +250,16 @@ export class HostGame {
     const t = this.track();
     const inRound = s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz';
     return {
-      pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx,
-      total: this.test.infinite ? 0 : s.trackIds.length,
+      pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx - this.debutEpreuve(),
+      total: this.test.infinite ? 0 : this.finEpreuve() - this.debutEpreuve(),
       now: Date.now(), deadline: s.deadline, dur: s.dur, pausedLeft: s.pausedLeft,
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
       encore: this.encorePub(),
       hint: qz ? undefined : s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz' ? trackHint(this.track(), this.mix) : undefined,
-      diff: !yr && inRound ? this.track()?.difficulty : undefined,
+      diff: !yr && inRound && !t?.indices ? this.track()?.difficulty : undefined,
       target: yr ? 'annee' : qz ? 'culture' : undefined,
-      question: qz && inRound && t ? { theme: t.franchise ?? '', emoji: t.themeEmoji ?? '🧠', text: s.phase === 'intro' ? undefined : t.question } : undefined,
+      question: qz && inRound && t ? { theme: t.franchise ?? '', emoji: t.themeEmoji ?? '🧠', text: s.phase === 'intro' || t.indices ? undefined : t.question } : undefined,
+      ...(qz ? this.pubEpreuve() : {}),
       shown: yr && inRound ? this.shown(this.track()) : undefined,
       answered: yr && (s.phase === 'listen' || s.phase === 'reveal') ? (s.guesses ?? []).map((g) => g.pid) : undefined,
       yearRes: yr && s.phase === 'reveal' ? s.yearRes : undefined,
@@ -321,7 +350,8 @@ export class HostGame {
     // TimeBuzz : une musique sans année est sautée (retirée de la liste)
     if (isTime(this.cfg)) this.s.trackIds = this.s.trackIds.filter((id) => !!this.byId.get(id)?.year);
     if (!this.s.trackIds.length) this.refill();
-    if (!this.s.trackIds.length) return;
+    if (isQuizz(this.cfg)) this.preparerQuizz();
+    if (!this.s.trackIds.length && !this.s.qz) return;
     this.s.idx = 0;
     this.s.history = [];
     this.s.special = undefined;
@@ -329,6 +359,7 @@ export class HostGame {
     this.s.gage = undefined;
     this.s.recorded = false;
     this.s.players.forEach((p) => { p.score = 0; });
+    if (this.s.qz && this.s.qz.plan.join() !== 'buzz') return this.annoncer();
     this.beginRound();
   }
 
@@ -346,8 +377,8 @@ export class HostGame {
     s.roundId++;
     this.lastGuess.clear();
     s.special = pickSpecial({
-      idx: s.idx, total: this.test.infinite ? 0 : s.trackIds.length, prevSpecial: !!s.special,
-      hasArtist: !!this.track()?.artist, specials: this.settings.specials, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg) || isQuizz(this.cfg),
+      idx: s.idx, total: this.test.infinite || !this.derniereEpreuve() ? 0 : s.trackIds.length, prevSpecial: !!s.special,
+      hasArtist: !!this.track()?.artist, specials: this.settings.specials && !this.enDuel, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg) || isQuizz(this.cfg),
     });
     this.setPhase('intro', INTRO_MS + (s.special ? SPECIAL_INTRO_MS : 0));
     this.pushRemoteInfo();
@@ -356,7 +387,13 @@ export class HostGame {
   private startListening() {
     this.s.elapsedBase = 0;
     this.s.segStart = Date.now();
-    this.setPhase('listen', this.settings.listenTime * 1000);
+    this.setPhase('listen', this.dureeEcoute());
+  }
+
+  /** temps pour buzzer (ms) : le réglage, ou la lecture de la question longue et quelques secondes de plus */
+  private dureeEcoute(): number {
+    const i = this.track()?.indices;
+    return i ? dureeLecture(i) + APRES_LECTURE : this.settings.listenTime * 1000;
   }
 
   /** temps d'écoute écoulé sur cette musique (ms) : sert aux trophées et à l'extrait éclair */
@@ -426,6 +463,7 @@ export class HostGame {
   }
 
   private afterReveal() {
+    if (this.s.qz && this.s.idx + 1 >= this.finEpreuve() && !this.test.infinite) return this.finEpreuveCourante();
     const last = this.s.idx + 1 >= this.s.trackIds.length;
     if (last && this.test.infinite) this.refill();
     if (this.s.idx + 1 >= this.s.trackIds.length) return this.finish();
@@ -433,6 +471,220 @@ export class HostGame {
     if (every > 0 && (this.s.idx + 1) % every === 0 && this.s.phase !== 'scores') return this.setPhase('scores', SCORES_MS);
     this.s.idx++;
     this.beginRound();
+  }
+
+  private afterScores() {
+    const qz = this.s.qz;
+    if (qz?.fin) { qz.fin = false; qz.k++; return this.annoncer(); }
+    this.s.idx++;
+    this.beginRound();
+  }
+
+  // ---------- QuizzBuzz : les épreuves (buzz, 4 à la suite, face à face) ----------
+
+  private lectureVue = '';
+  private get epreuve(): Epreuve | undefined { return this.s.qz?.plan[this.s.qz.k]; }
+  private get enDuel(): boolean { return this.epreuve === 'duel'; }
+  private derniereEpreuve() { return !this.s.qz || this.s.qz.k + 1 >= this.s.qz.plan.length; }
+  /** première et dernière question (exclue) de l'épreuve en cours, dans `trackIds` */
+  private debutEpreuve() { return this.enDuel ? this.s.qz!.nBuzz : 0; }
+  private finEpreuve() { return this.epreuve === 'buzz' && this.s.qz!.plan.length > 1 ? this.s.qz!.nBuzz : this.s.trackIds.length; }
+
+  /** Choix des épreuves et tirage des questions du face à face, au lancement */
+  private preparerQuizz() {
+    const s = this.s;
+    const base = s.trackIds;
+    let plan = planEpreuves(this.cfg.epreuves, !!this.test.infinite);
+    const longues = this.quizz?.longues ?? [];
+    if (!base.length) plan = plan.filter((e) => e !== 'buzz');
+    if (!this.quizz?.suites.length) plan = plan.filter((e) => e !== 'suite');
+    if (!longues.length) plan = plan.filter((e) => e !== 'duel');
+    if (!plan.length) { s.qz = undefined; return; }
+    const buzz = plan.includes('buzz') ? base : [];
+    let duel: string[] = [];
+    if (plan.includes('duel')) {
+      // mêmes thèmes que le buzz, jamais une réponse déjà demandée
+      const n = this.cfg.duelQuestions ?? 8;
+      const vues = new Set(buzz.map((id) => normalize(this.byId.get(id)?.title ?? '')));
+      const f: Filters = { categories: ['quizz'], difficulties: [], keywords: [], tags: this.test.gen?.filters.tags };
+      const pris = new Set(longues.filter((t) => vues.has(normalize(t.title))).map((t) => t.id));
+      duel = pickTracks(longues, f, n, pris).tracks.map((t) => t.id);
+      if (duel.length < n) duel.push(...pickTracks(longues, { ...f, tags: undefined }, n - duel.length, new Set([...pris, ...duel])).tracks.map((t) => t.id));
+    }
+    s.trackIds = [...buzz, ...duel];
+    s.qz = { plan, k: 0, base, nBuzz: buzz.length };
+  }
+
+  private enLigne() { const now = Date.now(); return this.s.players.filter((p) => now - p.lastSeen < ONLINE_MS); }
+
+  private annoncer() {
+    const qz = this.s.qz!;
+    if (this.enDuel) {
+      const l = this.enLigne();
+      const d = this.cfg.duelTous || this.cfg.teams || qz.plan.length === 1 ? l.map((p) => p.pid) : duellistes(l);
+      qz.duel = d.length < l.length ? d : undefined;
+    }
+    Object.assign(this.s, { idx: this.debutEpreuve(), special: undefined, found: [], blocked: [], buzzer: undefined });
+    this.setPhase('epreuve', EPREUVE_MS);
+  }
+
+  private entrer() {
+    const s = this.s;
+    if (this.epreuve === 'suite') {
+      s.qz!.suite = { grille: [], faits: [], arbitres: {}, pid: '', n: 0, posees: [], suite: 0, mieux: 0, resultats: [] };
+      return this.prochainTour();
+    }
+    s.idx = this.debutEpreuve();
+    this.beginRound();
+  }
+
+  /** Fin d'une épreuve : classement puis épreuve suivante, ou fin de la partie */
+  private finEpreuveCourante() {
+    if (this.derniereEpreuve()) return this.finish();
+    this.s.qz!.fin = true;
+    this.setPhase('scores', SCORES_MS);
+  }
+
+  /** Face à face : ce qui a été lu jusqu'ici */
+  private lecture(): PubLecture | undefined {
+    const i = this.track()?.indices;
+    if (!i) return undefined;
+    const ms = this.elapsedMs();
+    return { indices: i.slice(0, indiceA(i, ms + AVANCE_INDICE_MS) + 1), ecoule: ms, points: this.valeur() };
+  }
+
+  private pubEpreuve(): Partial<PubState> {
+    const s = this.s, qz = s.qz;
+    if (!qz || s.phase === 'lobby' || s.phase === 'end') return {};
+    const enJeu = s.phase === 'listen' || s.phase === 'buzz';
+    return {
+      epreuve: { id: this.epreuve!, k: qz.k, n: qz.plan.length },
+      duel: this.enDuel ? qz.duel : undefined,
+      lecture: enJeu && this.enDuel ? this.lecture() : undefined,
+      grille: s.phase === 'grille' ? this.pubGrille() : undefined,
+      serie: s.phase === 'serie' || s.phase === 'bilan' ? this.pubSerie() : undefined,
+    };
+  }
+
+  // --- 4 à la suite ---
+
+  private mini(id?: string): MiniTheme | undefined { return this.quizz?.suites.find((t) => t.id === id); }
+  private get miniEnCours() { const u = this.s.qz?.suite; return u && u.choix !== undefined ? this.mini(u.grille[u.choix]?.id) : undefined; }
+  private get questionSuite(): QuestionSuite | undefined { const q = this.s.qz?.suite?.q; return q ? this.miniEnCours?.questions.find((x) => x.id === q) : undefined; }
+
+  private pubGrille(): PubGrille {
+    const u = this.s.qz!.suite!;
+    return { pid: u.pid, arbitre: u.arbitre, choix: u.choix, themes: u.grille.map((g) => { const t = this.mini(g.id); return { titre: t?.titre ?? '?', emoji: t?.emoji ?? '❓', pris: g.pris }; }) };
+  }
+  private pubSerie(): PubSerie {
+    const u = this.s.qz!.suite!, t = this.miniEnCours, bilan = this.s.phase === 'bilan';
+    return {
+      pid: u.pid, arbitre: u.arbitre, titre: t?.titre ?? '', emoji: t?.emoji ?? '❓', n: u.n, niveau: this.questionSuite?.niveau ?? 1, suite: u.suite, mieux: u.mieux,
+      q: bilan ? undefined : this.questionSuite?.question, dernier: u.dernier, pts: bilan ? pointsSuite(u.mieux) : undefined,
+    };
+  }
+
+  private prochainTour() {
+    const s = this.s, u = s.qz!.suite!;
+    const p = prochainJoueur(this.enLigne(), u.faits);
+    if (!p) return this.finEpreuveCourante();
+    // une grille pour toute l'épreuve : autant de thèmes que de joueurs + 1 (complétée si quelqu'un arrive en cours de route)
+    const manque = Math.max(0, this.enLigne().filter((x) => !u.faits.includes(x.pid)).length + 1 - u.grille.filter((g) => !g.pris).length);
+    if (manque) {
+      const vus = new Set(u.grille.map((g) => g.id));
+      u.grille.push(...moinsJoues(this.quizz!.suites.filter((t) => !vus.has(t.id)), manque).map((t) => ({ id: t.id })));
+    }
+    Object.assign(u, { pid: p.pid, choix: undefined, q: undefined, suite: 0, mieux: 0, dernier: undefined });
+    this.nommerArbitre();
+    this.onSfx('join');
+    this.setPhase('grille', GRILLE_MS);
+    this.pushRemoteInfo();
+  }
+
+  private nommerArbitre() {
+    const u = this.s.qz!.suite!;
+    u.arbitre = choisirArbitre(this.enLigne().map((p) => ({ pid: p.pid, team: this.cfg.teams ? p.team : undefined })), u.pid, u.arbitres);
+    if (u.arbitre) u.arbitres[u.arbitre] = (u.arbitres[u.arbitre] ?? 0) + 1;
+  }
+
+  /** Pendant un tour : la personne qui joue est partie -> au suivant ; l'arbitre a disparu -> un autre. Vrai si le tour a changé. */
+  private surveillerTour(now: number): boolean {
+    const s = this.s, u = s.qz!.suite!;
+    if (!s.players.some((p) => p.pid === u.pid)) { u.faits.push(u.pid); this.prochainTour(); return true; }
+    if (u.arbitre && u.arbitre !== u.pid) {
+      const a = s.players.find((p) => p.pid === u.arbitre);
+      if (!a || now - a.lastSeen > ONLINE_MS) { this.nommerArbitre(); this.montrerReponse(); this.changed(); }
+    }
+    return false;
+  }
+
+  /** Thème choisi (sur le téléphone de la personne qui joue, ou en cliquant sur le grand écran) */
+  choisirTheme(i: number) {
+    const s = this.s, u = s.qz?.suite;
+    if (this.gele || s.phase !== 'grille' || !u || u.choix !== undefined || s.pausedLeft !== undefined || !u.grille[i] || u.grille[i].pris) return;
+    u.choix = i;
+    u.grille[i].pris = u.pid;
+    markPlayed([u.grille[i].id]);
+    this.onSfx('buzz', u.pid);
+    this.setPhase('grille', PRET_MS);
+  }
+
+  private finGrille() {
+    const u = this.s.qz!.suite!;
+    if (u.choix !== undefined) {
+      u.faits.push(u.pid);
+      this.setPhase('serie', (this.cfg.tempsSuite ?? 60) * 1000);
+      return this.poserQuestion();
+    }
+    const libres = u.grille.map((g, i) => (g.pris ? -1 : i)).filter((i) => i >= 0); // temps écoulé : au hasard
+    if (!libres.length) { u.faits.push(u.pid); return this.prochainTour(); }
+    this.choisirTheme(libres[Math.floor(Math.random() * libres.length)]);
+  }
+
+  private poserQuestion() {
+    const u = this.s.qz!.suite!;
+    // réponses déjà entendues au buzz ou au face à face
+    const eviter = new Set(this.s.trackIds.map((id) => normalize(this.byId.get(id)?.title ?? '')));
+    const q = choisirQuestion(this.miniEnCours?.questions ?? [], u.posees, niveauSuite(u.suite), eviter);
+    if (!q) return this.finTour();
+    u.q = q.id;
+    u.posees.push(q.id);
+    u.n++;
+    if (u.arbitre !== u.pid) this.montrerReponse();
+    this.changed();
+    this.pushRemoteInfo();
+  }
+
+  private carteSuite(): Card | undefined {
+    const q = this.questionSuite;
+    return q && { title: q.reponse, category: 'quizz', difficulty: Math.min(3, q.niveau) as 1 | 2 | 3, question: q.question, theme: this.miniEnCours?.titre, aliases: q.aliases };
+  }
+  /** La réponse part seulement sur le téléphone de l'arbitre */
+  private montrerReponse() {
+    const u = this.s.qz?.suite, card = this.s.phase === 'serie' ? this.carteSuite() : undefined;
+    if (u?.arbitre && card) this.t.send({ t: 'answer', to: u.arbitre, card, n: u.n });
+  }
+
+  /** Verdict sur la question `n` : bonne -> niveau suivant, mauvaise ou « passe » -> retour au niveau 1 */
+  jugerSuite(ok: boolean, n: number) {
+    const s = this.s, u = s.qz?.suite, q = this.questionSuite;
+    if (this.gele || s.phase !== 'serie' || s.pausedLeft !== undefined || !u || !q || n !== u.n) return;
+    u.dernier = { r: q.reponse, ok };
+    u.suite = ok ? u.suite + 1 : 0;
+    u.mieux = Math.max(u.mieux, u.suite);
+    this.onSfx(ok ? 'good' : 'bad');
+    if (u.suite >= BUT_SUITE) return this.finTour();
+    this.poserQuestion();
+  }
+
+  private finTour() {
+    const s = this.s, u = s.qz!.suite!;
+    const pts = pointsSuite(u.mieux);
+    const p = s.players.find((x) => x.pid === u.pid);
+    if (p) p.score += pts;
+    u.resultats.push({ pid: u.pid, titre: this.miniEnCours?.titre ?? '', mieux: u.mieux, pts });
+    if (u.mieux >= BUT_SUITE) this.onSfx('found');
+    this.setPhase('bilan', BILAN_MS);
   }
 
   private tick() {
@@ -444,12 +696,22 @@ export class HostGame {
       else this.judge(s.buzzer.pid, false); // pas de réponse : compté faux
       return;
     }
+    if (s.phase === 'grille' || s.phase === 'serie') { if (this.surveillerTour(now)) return; }
+    if (s.phase === 'listen' && this.enDuel) {
+      const l = this.lecture()!; // nouvel indice ou points qui baissent : tout le monde est prévenu
+      const vu = `${s.idx}:${l.indices.length}:${l.points}`;
+      if (vu !== this.lectureVue) { this.lectureVue = vu; this.changed(); }
+    }
     if (!s.deadline || now < s.deadline) return;
     switch (s.phase) {
       case 'intro': return this.startListening();
       case 'listen': return this.reveal();
       case 'reveal': return this.afterReveal();
-      case 'scores': { s.idx++; return this.beginRound(); }
+      case 'scores': return this.afterScores();
+      case 'epreuve': return this.entrer();
+      case 'grille': return this.finGrille();
+      case 'serie': return this.finTour();
+      case 'bilan': return this.prochainTour();
     }
   }
 
@@ -482,7 +744,11 @@ export class HostGame {
     if (s.phase === 'intro') return this.startListening();
     if (s.phase === 'listen' || s.phase === 'buzz') return this.reveal(true);
     if (s.phase === 'reveal') return this.afterReveal();
-    if (s.phase === 'scores') { s.idx++; return this.beginRound(); }
+    if (s.phase === 'scores') return this.afterScores();
+    if (s.phase === 'epreuve') return this.entrer();
+    if (s.phase === 'grille') return this.finGrille();
+    if (s.phase === 'serie') return this.finTour();
+    if (s.phase === 'bilan') return this.prochainTour();
   }
 
   /** Ajoute du temps d'écoute (+10 s) */
@@ -505,12 +771,18 @@ export class HostGame {
     const s = this.s;
     this.setPhase('end', 0);
     const players = this.ranked();
+    const suites = s.qz?.suite?.resultats ?? [];
     s.trophies = computeTrophies(
       s.history.map((h) => ({ category: h.category ?? 'autre', theme: h.theme, found: h.found.map((f) => ({ pid: f.pid, pts: f.pts, ms: f.ms ?? 0 })), missed: h.missed ?? [], wrongs: h.wrongs ?? [] })),
       players,
     );
+    // plusieurs épreuves : quelqu'un qui a marqué ailleurs qu'au buzz n'est pas un touriste
+    if ((s.qz?.plan.length ?? 0) > 1) s.trophies = s.trophies.filter((t) => t.id !== 'touriste' || !players.find((p) => p.pid === t.pid)?.score);
+    const quatre = suites.find((r) => r.mieux >= BUT_SUITE);
+    const qui = quatre && players.find((p) => p.pid === quatre.pid);
+    if (qui) s.trophies.push({ id: 'quatre', icon: '🔗', title: '4 à la suite !', pid: qui.pid, name: qui.name, emoji: qui.emoji, detail: `« ${quatre.titre} »` });
     s.gage = this.makeGage();
-    if (!s.recorded && s.history.length) {
+    if (!s.recorded && (s.history.length || suites.length)) {
       s.recorded = true;
       try { addGame(players.map((p) => ({ name: p.name, score: p.score }))); } catch { /* stockage indisponible */ }
     }
@@ -563,6 +835,7 @@ export class HostGame {
   /** Salle d'attente : mêmes joueurs, scores à zéro, même PIN */
   private resetToLobby() {
     this.s.idx = 0;
+    this.s.qz = undefined;
     this.s.players.forEach((p) => { p.score = 0; });
     this.s.history = [];
     this.s.special = undefined;
@@ -579,6 +852,7 @@ export class HostGame {
 
   /** Rejouer : mêmes joueurs, nouvelle liste (nouveau tirage, ou même liste mélangée pour un blind test fait à la main) */
   backToLobby() {
+    if (this.s.qz) this.s.trackIds = this.s.qz.base;
     this.s.trackIds = replayIds({
       trackIds: this.s.trackIds, infinite: !!this.test.infinite, gen: this.test.gen,
       played: this.s.history.map((h) => h.trackId),
@@ -612,10 +886,13 @@ export class HostGame {
 
   // ---------- buzzer ----------
 
+  /** face à face : cette personne regarde */
+  private horsDuel(pid: string) { const d = this.enDuel ? this.s.qz!.duel : undefined; return !!d && !d.includes(pid); }
+
   private onBuzz(pid: string) {
     const s = this.s;
     if (this.settings.mode !== 'buzzer' || s.phase !== 'listen' || s.pausedLeft !== undefined) return;
-    if (s.blocked.includes(pid) || !s.players.some((p) => p.pid === pid)) return;
+    if (s.blocked.includes(pid) || !s.players.some((p) => p.pid === pid) || this.horsDuel(pid)) return;
     s.listenLeft = Math.max(0, s.deadline - Date.now());
     this.fold();
     s.buzzer = { pid, stage: 'speak', deadline: Date.now() + this.settings.answerTime * 1000 };
@@ -651,11 +928,11 @@ export class HostGame {
     s.buzzer = undefined;
     this.onSfx('bad');
     const now = Date.now();
-    const left = s.players.filter((x) => now - x.lastSeen < ONLINE_MS && !s.blocked.includes(x.pid));
+    const left = s.players.filter((x) => now - x.lastSeen < ONLINE_MS && !s.blocked.includes(x.pid) && !this.horsDuel(x.pid));
     if (!left.length) return this.reveal();
     this.s.segStart = now;
     this.setPhase('listen', Math.max(4000, s.listenLeft));
-    this.s.dur = this.settings.listenTime * 1000;
+    this.s.dur = this.dureeEcoute();
   }
 
   // ---------- réponse écrite ----------
@@ -757,10 +1034,15 @@ export class HostGame {
 
   /** Infos privées pour la télécommande (la réponse de la musique en cours) */
   private sendRemoteInfo(to: string) {
-    const t = this.s.phase === 'lobby' || this.s.phase === 'end' ? undefined : this.track();
+    if (this.s.phase === 'serie') { const q = this.questionSuite; this.t.send({ t: 'remote-info', to, title: q?.reponse ?? '', trackId: q?.id }); return; }
+    const t = ['lobby', 'end', 'epreuve', 'grille', 'bilan'].includes(this.s.phase) ? undefined : this.track();
     this.t.send({ t: 'remote-info', to, title: t?.title ?? '', song: t?.song, artist: t?.artist, year: isTime(this.cfg) ? t?.year : undefined, trackId: t?.id });
   }
   private pushRemoteInfo() { this.remotes.forEach((rid) => this.sendRemoteInfo(rid)); }
+
+  /** télécommande : pas deux verdicts en un seul geste (elle ne dit pas pour quelle question) */
+  private dernierVerdict = 0;
+  private verdictLibre() { const now = Date.now(); if (now - this.dernierVerdict < 700) return false; this.dernierVerdict = now; return true; }
 
   private onRemote(cmd: RemoteCmd) {
     const s = this.s;
@@ -769,9 +1051,8 @@ export class HostGame {
       case 'pause': this.togglePause(); break;
       case 'skip': this.skip(); break;
       case 'more': this.moreTime(10); break;
-      case 'ok': if (s.buzzer) this.judge(s.buzzer.pid, true); break;
+      case 'ok': case 'no': if (s.phase === 'serie') { if (this.verdictLibre()) this.jugerSuite(cmd === 'ok', s.qz?.suite?.n ?? 0); } else if (s.buzzer) this.judge(s.buzzer.pid, cmd === 'ok'); break;
       case 'okplus': if (s.buzzer) this.judge(s.buzzer.pid, true, true); break;
-      case 'no': if (s.buzzer) this.judge(s.buzzer.pid, false); break;
       case 'end': this.endGame(); break;
       case 'shuffle-teams': this.shuffleTeams(); break;
     }
@@ -791,7 +1072,7 @@ export class HostGame {
       if (typeof m.key !== 'string' || m.key !== s.remoteKey) return;
       if (m.t === 'remote') this.onRemote(m.cmd);
       else if (m.t === 'remote-hello') { const rid = String(m.rid).slice(0, 40); this.remotes.add(rid); this.t.send({ t: 'state', s: this.pub() }); this.sendRemoteInfo(rid); }
-      else { const id = this.track()?.id; if (id && s.phase !== 'lobby') void reportTrack(id, String(m.text ?? '').slice(0, 300)); }
+      else { const id = s.phase === 'serie' ? this.questionSuite?.id : this.track()?.id; if (id && s.phase !== 'lobby') void reportTrack(id, String(m.text ?? '').slice(0, 300)); }
       return;
     }
     if (!('pid' in m)) return;
@@ -823,7 +1104,9 @@ export class HostGame {
       }
       case 'leave': s.players = s.players.filter((x) => x.pid !== m.pid); this.changed(); break;
       case 'buzz': this.onBuzz(m.pid); break;
-      case 'peek': if (s.buzzer?.pid === m.pid && s.buzzer.stage === 'speak') this.toJudge(); else if (s.buzzer?.pid === m.pid) { const c = this.card(this.track()); if (c) this.t.send({ t: 'answer', to: m.pid, card: c }); } break;
+      case 'theme': if (s.qz?.suite?.pid === m.pid) this.choisirTheme(m.i); break;
+      case 'juge': if (s.qz?.suite?.arbitre === m.pid) this.jugerSuite(!!m.ok, m.n); break;
+      case 'peek': if (s.phase === 'serie') { if (s.qz?.suite?.arbitre === m.pid) this.montrerReponse(); break; } if (s.buzzer?.pid === m.pid && s.buzzer.stage === 'speak') this.toJudge(); else if (s.buzzer?.pid === m.pid) { const c = this.card(this.track()); if (c) this.t.send({ t: 'answer', to: m.pid, card: c }); } break;
       case 'judge': this.judge(m.pid, m.ok, !!m.plus); break;
       case 'guess': this.onGuess(m.pid, m.text, m.gid); break;
       case 'team':

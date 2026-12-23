@@ -8,7 +8,7 @@ const JEUX = [
   { id: 'apero', nom: 'ApéroBuzz', emoji: '🍻', aide: 'Mini-jeux de soirée' },
 ] as const;
 /** Onglet montré seulement quand ses questions sont en ligne */
-export const QUIZZ_PRET = false;
+export const QUIZZ_PRET = true;
 
 /** Les quatre jeux du site, en haut de chaque page de l'animateur */
 export function AppSwitch({ page }: { page?: 'apero' | 'quizz' }) {

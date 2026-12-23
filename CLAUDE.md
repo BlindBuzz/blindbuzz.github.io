@@ -100,7 +100,7 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
 
 ## ApéroBuzz (23/12/2026, demande de Gabin : 3e onglet, mini-jeux de soirée)
-20 mini-jeux (`#/apero`, `#/apero/<jeu>`), jouables sur un seul écran partagé OU avec un téléphone par joueur (voir « Salle de la soirée »). Onglets des trois jeux : `components/AppSwitch.tsx`.
+20 mini-jeux (`#/apero`, `#/apero/<jeu>`), jouables sur un seul écran partagé OU avec un téléphone par joueur (voir « Salle de la soirée »). Onglets des quatre jeux : `components/AppSwitch.tsx`.
 - `src/apero/jeux.ts` = liste des jeux (en ajouter un ici) ; `games/{Cartes,Vite,Bluff,Hasard}.tsx` ; `logic.ts` (règles pures, testées) ;
   `core.ts` (texte des cartes : `{A}` `{B}` = prénoms, `[boit 2]` = dose, suit le réglage gorgées / sans alcool et la force, 6 au plus) ; `store.ts` (`buzzik.apero.*`).
 - **Textes PRIVÉS (choix de Gabin)** : jamais dans le dépôt (public). Source `.tmp/work/apero/` (`listes.json` + cartes dans `vedettes.mjs`)
@@ -110,6 +110,22 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Test : `node tests/e2e-apero.mjs [--only=<jeu>]` depuis PowerShell (robot, temps accéléré ×12, environ 1 min, vérifie que chaque fin est atteinte).
 - Avec téléphones (champ `tel` de `jeux.ts`) : `src/apero/tel.tsx` (`useTel`, `useQuestion`, `useVote`) + `games/Votes.tsx`. Chaque jeu garde sa version sans
   téléphone, et chaque écran d'attente garde une sortie (« Passer », « Voter à main levée ») si personne ne répond.
+
+## QuizzBuzz (23/12/2026, demande de Gabin : 4e onglet, culture générale au buzzer)
+`#/quizz` (`pages/Quizz.tsx`, `components/QuizzThemes.tsx`) puis la partie se joue dans `#/run/<id>` avec le moteur de BlindBuzz (`GameSettings.target = 'culture'`, `isQuizz()`).
+Une question = un `Track` sans audio (`category: 'quizz'`, `title` = réponse, `tags: [thème]`) ; niveaux 1/2/3 = 1/2/3 points. Construction : `src/quizz.ts`.
+- **Trois épreuves** (`GameSettings.epreuves`, les trois par défaut, partie ∞ = buzz seul). Règles pures et testées : `src/game/epreuves.ts` ; écrans communs : `components/Epreuves.tsx` ;
+  moteur : section « les épreuves » de `engine.ts` (`GameS.qz`, phases `epreuve`, `grille`, `serie`, `bilan`), simulation complète dans `quizz-engine.test.ts`.
+  1. **Buzz** : comme BlindBuzz. 2. **4 à la suite** : chacun son tour (le plus petit score d'abord), grille de joueurs + 1 mini-thèmes, questions de niveau 1 à 4, une erreur = retour au niveau 1,
+  meilleure série = 1/3/6/10 points ; un autre joueur (« arbitre », à tour de rôle) reçoit la réponse sur son téléphone et valide (`juge` avec le numéro de la question). Seul en jeu : on valide soi-même.
+  3. **Face à face** : question en 4 indices lue mot à mot à la vitesse d'une voix (`minutage`), 4/3/2/1 points selon l'indice en cours ; les deux meilleurs scores (ex æquo compris), ou tout le monde (`duelTous`, équipes, moins de 3).
+  Les indices suivants ne quittent JAMAIS le grand écran avant d'être lus (`PubLecture`).
+- **Questions PRIVÉES** comme les musiques (jamais dans le dépôt) : clés `quizz`, `quizzLongues`, `quizzSuite` de bank.json. Sources `.tmp/work/quizz/` : `themes/` (60 thèmes, au moins 100 questions chacun),
+  `plus/` (questions expert + longues), `suite/A..J.json` (212 mini-thèmes, titres dans `TITRES.md`). Consignes de rédaction : `tools/QUIZZ-CONSIGNES.md`.
+  `py -3 tools/quizz.py` contrôle tout, retire les doublons et assemble -> `py -3 tools/upload_bank.py`. Appelé aussi par build_bank.
+- Corriger une question : `.tmp/work/quizz/corrections.json` (`{ "texte d'origine": { champs corrigés } }`) ; retirer : `refusees.txt`. Signalements des joueurs : `tools/reports.py` les retrouve.
+- Relecture complète faite le 23/12/2026 (toutes les questions, faits douteux vérifiés en ligne). Questions originales : ne jamais en recopier d'un autre quiz.
+- Test : `node tests/e2e-quizz.mjs --partie=suite` et `--partie=duel` (indépendants, à lancer en même temps, 40 s environ).
 
 ## Salle de la soirée (23/12/2026, demande de Gabin : « si on crée une room elle reste pour toute la soirée »)
 Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du site : `src/room.ts` (singleton `room`, hook `useRoom()`).

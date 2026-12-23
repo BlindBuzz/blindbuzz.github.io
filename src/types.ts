@@ -1,5 +1,5 @@
 import type { Contenu } from './apero/contenu';
-import type { FamilleQuizzBrute } from './quizz';
+import type { FamilleQuizzBrute, LigneLongue, MiniThemeBrut } from './quizz';
 
 // ---------- Banque d'extraits (public/bank/bank.json) ----------
 
@@ -18,6 +18,8 @@ export interface Track {
   /** QuizzBuzz : la question posée (`title` = la réponse, `franchise` = le thème) et l'emoji du thème */
   question?: string;
   themeEmoji?: string;
+  /** QuizzBuzz, face à face : la question en 4 indices, du plus dur au plus simple */
+  indices?: string[];
   /** Autres réponses acceptées en mode « réponse écrite » (titre original, surnom, abréviation…) */
   aliases?: string[];
   category: Category;
@@ -72,6 +74,8 @@ export interface Bank {
   apero?: Contenu;
   /** questions de QuizzBuzz (privées aussi), src/quizz.ts */
   quizz?: FamilleQuizzBrute[];
+  quizzLongues?: LigneLongue[];
+  quizzSuite?: MiniThemeBrut[];
 }
 
 // ---------- Blind tests construits (stockés dans le navigateur de l'animateur) ----------
@@ -88,7 +92,15 @@ export type TypedScoring =
 /** Ce qu'on cherche : le titre de l'œuvre (BlindBuzz), l'année de sortie (TimeBuzz) ou la réponse à une question (QuizzBuzz) */
 export type GameTarget = 'titre' | 'annee' | 'culture';
 
+/** Épreuves de QuizzBuzz (src/game/epreuves.ts) */
+export type Epreuve = 'buzz' | 'suite' | 'duel';
+
 export interface GameSettings {
+  /** QuizzBuzz : épreuves jouées (absent = les trois), questions du face à face, chrono du 4 à la suite (s), face à face ouvert à tous */
+  epreuves?: Epreuve[];
+  duelQuestions?: number;
+  tempsSuite?: number;
+  duelTous?: boolean;
   mode: GameMode;
   /** Le jeu : BlindBuzz (absent ou 'titre') ou TimeBuzz ('annee') */
   target?: GameTarget;

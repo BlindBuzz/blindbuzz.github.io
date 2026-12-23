@@ -271,6 +271,11 @@ function playedMap(): Record<string, number> {
     return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
   } catch { return {}; }
 }
+/** Les `n` éléments joués il y a le plus longtemps (jamais joués d'abord), au hasard entre eux */
+export function moinsJoues<T extends { id: string }>(l: T[], n: number): T[] {
+  const m = playedMap();
+  return shuffle(l).sort((a, b) => (m[a.id] ?? 0) - (m[b.id] ?? 0)).slice(0, n);
+}
 export function markPlayed(ids: string[]) {
   const m = playedMap();
   const now = Date.now();

@@ -18,7 +18,7 @@ export interface RoundRecord {
 export interface TrophyPlayer { pid: string; name: string; emoji: string }
 
 export interface Trophy {
-  id: 'eclair' | 'sniper' | 'roi' | 'buzz' | 'wtf' | 'touriste';
+  id: 'eclair' | 'sniper' | 'roi' | 'buzz' | 'wtf' | 'touriste' | 'quatre';
   icon: string;
   title: string;
   pid: string;

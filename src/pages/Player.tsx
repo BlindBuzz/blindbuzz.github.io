@@ -6,6 +6,7 @@ import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
 import { SalleTel, type PriveRecu } from '../components/SalleTel';
+import { AnnonceEpreuve, Bilan, Dernier, Grille, Marches, Nom, PointsDuel, QuestionLue } from '../components/Epreuves';
 import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
@@ -133,13 +134,13 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
   const vuEcran = useRef(Date.now());
   const [absent, setAbsent] = useState(false);
   const [net, setNet] = useState<NetStatus>('connecting');
-  const [answer, setAnswer] = useState<{ card: Card; round: string } | null>(null);
+  const [answer, setAnswer] = useState<{ card: Card; round: string; n?: number } | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [buzzSent, setBuzzSent] = useState(0);
   const tr = useRef<Transport | null>(null);
   const meRef = useRef(me);
   meRef.current = me;
-  const roundKey = pub ? `${pub.idx}` : '';
+  const roundKey = pub ? `${pub.epreuve?.id ?? ''}${pub.idx}` : '';
   const roundRef = useRef(roundKey);
   roundRef.current = roundKey;
 
@@ -160,7 +161,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
       if (m.t === 'room') { enPartie.current = false; setPub(null); setSalle(m.s); return; }
       if (m.t === 'closed') { onFini(); return; }
       if (!('to' in m) || m.to !== meRef.current.pid) return;
-      if (m.t === 'answer') setAnswer({ card: m.card, round: roundRef.current });
+      if (m.t === 'answer') setAnswer({ card: m.card, round: roundRef.current, n: m.n });
       if (m.t === 'verdict') {
         setAttempts((a) => a.map((x) => (x.gid === m.gid ? { ...x, v: m.v, pts: m.pts } : x)));
         if (m.v === 'ok' || m.v === 'bonus') navigator.vibrate?.([40, 40, 80]);
@@ -268,8 +269,8 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
     <div className={`app phone phase-${pub.phase}`} data-phase={pub.phase}>
       <header className="phone-top" style={pub.teams ? { borderBottom: `4px solid ${TEAMS[mine?.team ?? 0].color}` } : undefined}>
         <span className="pt-me">{pub.teams ? TEAMS[mine?.team ?? 0].emoji : me.emoji} {me.name}</span>
-        {pub.phase !== 'lobby' && <span className="pt-idx">{pub.idx + 1}{pub.total ? `/${pub.total}` : ''}</span>}
-        <span className="pt-score">{mine ? <><CountUp value={mine.score} /> pts · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
+        {pub.phase !== 'lobby' && !(pub.target === 'culture' && ['end', 'epreuve'].includes(pub.phase)) && pub.epreuve?.id !== 'suite' && <span className="pt-idx">{pub.idx + 1}{pub.total ? `/${pub.total}` : ''}</span>}
+        <span className="pt-score">{mine ? <><CountUp value={mine.score} /> pt{mine.score > 1 ? 's' : ''} · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
       <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -289,7 +290,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
                 ))}
               </div>
             )}
-            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : lis la question, buzze dès que tu sais, puis réponds à voix haute. 1, 2 ou 3 points selon le niveau.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
+            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : des questions de culture générale, avec ton téléphone comme buzzer. Les règles de chaque épreuve arrivent sur le grand écran.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
         {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' ? pub.rules.pointsRight : undefined} small /></div>}
@@ -300,13 +301,24 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
           </div>
         )}
         {pub.question?.text && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid && (answer || pub.buzzer.stage === 'judge')) && <div className="qz-tel">{pub.question.text}</div>}
+        {pub.phase === 'epreuve' && <AnnonceEpreuve pub={pub} me={me.pid} />}
+        {pub.phase === 'grille' && pub.grille && (pub.grille.pid === me.pid || pub.grille.choix !== undefined
+          ? <Grille pub={pub} me={me.pid} onChoisir={(i) => { navigator.vibrate?.(40); send({ t: 'theme', pid: me.pid, i }); }} />
+          : <div className="col center"><div className="big-emoji pop">🤔</div><h2><Nom p={pub.players.find((p) => p.pid === pub.grille!.pid)} /> choisit son thème</h2>{pub.grille.arbitre === me.pid && <p className="qz-role">⚖️ Cette fois, c'est toi qui vérifies les réponses.</p>}</div>)}
+        {pub.phase === 'serie' && pub.serie && (
+          <SerieTel pub={pub} me={me.pid} offset={offset} answer={answer?.n === pub.serie.n ? answer.card : null}
+            onPeek={() => send({ t: 'peek', pid: me.pid })} onJuge={(ok, n) => { navigator.vibrate?.(30); send({ t: 'juge', pid: me.pid, ok, n }); }} />
+        )}
+        {pub.phase === 'bilan' && pub.serie && <Bilan pub={pub} petit />}
+        {pub.lecture && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="qz-lecture-tel"><PointsDuel pub={pub} /><QuestionLue pub={pub} offset={offset} petit /></div>}
         {pub.target === 'annee' && pub.shown && (pub.phase === 'listen' || pub.phase === 'buzz') && (
           <div className="shown-row"><CardView card={pub.shown} compact /></div>
         )}
         {pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal') && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
           <div className="special-row"><SpecialBadge kind={pub.special} /></div>
         )}
-        {pub.mode === 'buzzer' && (pub.phase === 'listen' || pub.phase === 'buzz') && (
+        {pub.duel && !pub.duel.includes(me.pid) && pub.phase === 'listen' && <div className="col center"><h2>{pub.duel.map((pid, i) => <span key={pid}>{i > 0 && ' contre '}<Nom p={pub.players.find((p) => p.pid === pid)} /></span>)}</h2><p className="muted">Tu regardes ce face à face. Ne souffle pas 🤫</p></div>}
+        {pub.mode === 'buzzer' && (pub.phase === 'buzz' || (pub.phase === 'listen' && (!pub.duel || pub.duel.includes(me.pid)))) && (
           <BuzzerPad pub={pub} me={me} offset={offset} sent={buzzSent}
             answer={answer && answer.round === roundKey ? answer.card : null}
             onBuzz={() => { setBuzzSent(Date.now()); navigator.vibrate?.(60); send({ t: 'buzz', pid: me.pid }); }}
@@ -332,9 +344,9 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
         )}
         {pub.phase === 'reveal' && pub.card && (
           <div className="col center">
-            {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', '🎶']} />}
+            {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', pub.target === 'culture' ? '🧠' : '🎶']} />}
             {pub.target === 'annee' ? <YearMine pub={pub} me={me.pid} /> : (
-            <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pts` : pub.blocked.includes(me.pid) ? '❌ Raté' : '😶 Pas trouvé'}</div>
+            <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pt${myFound.pts > 1 ? 's' : ''}` : pub.blocked.includes(me.pid) ? '❌ Raté' : pub.duel && !pub.duel.includes(me.pid) ? '👀 La réponse' : '😶 Pas trouvé'}</div>
             )}
             <CardView card={pub.card} yearBig={pub.target === 'annee'} />
             {pub.encore && (
@@ -381,12 +393,48 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
           </div>
         )}
       </main>
-      {!(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
+      {!(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && !(pub.phase === 'serie' && pub.serie?.arbitre === me.pid) && (
         <div className={`react-bar ${pub.mode === 'ecrit' && pub.phase === 'listen' ? 'compact' : ''}`}>
           {REACTIONS.map((e) => <button key={e} type="button" disabled={reactCool} onClick={(ev) => react(e, ev.currentTarget)}>{e}</button>)}
         </div>
       )}
       {flyers.map((f) => <span key={f.id} className="react-fly" style={{ left: f.x, top: f.y }} aria-hidden>{f.e}</span>)}
+    </div>
+  );
+}
+
+// ---------- QuizzBuzz : 4 à la suite ----------
+function SerieTel({ pub, me, offset, answer, onPeek, onJuge }: { pub: PubState; me: string; offset: number; answer: Card | null; onPeek: () => void; onJuge: (ok: boolean, n: number) => void }) {
+  const s = pub.serie!;
+  const now = useNow(150) + offset;
+  const left = pub.pausedLeft ?? Math.max(0, pub.deadline - now);
+  const joue = s.pid === me, juge = s.arbitre === me, solo = joue && juge;
+  const [vu, setVu] = useState(0); // en solo : on a demandé la réponse de la question `vu`
+  const [fait, setFait] = useState(0);
+  // la réponse n'est pas arrivée (réseau) : on la redemande
+  const attend = juge && !answer && (!solo || vu === s.n);
+  const demander = useRef(onPeek);
+  demander.current = onPeek;
+  useEffect(() => { if (!attend) return; const id = window.setInterval(() => demander.current(), 900); return () => clearInterval(id); }, [attend, s.n]);
+  const verdict = (ok: boolean) => { if (fait === s.n) return; setFait(s.n); onJuge(ok, s.n); };
+  // un verdict perdu en route : les boutons se rallument au bout de 1,5 s
+  useEffect(() => { if (!fait || fait !== s.n) return; const id = window.setTimeout(() => setFait(0), 1500); return () => clearTimeout(id); }, [fait, s.n]);
+  return (
+    <div className="col center qz-serie petit">
+      <div className="qz-serie-ligne"><Marches s={s} /><Ring left={left} total={pub.dur} size={64} /></div>
+      {joue ? <h2 className="qz-role">🎤 Réponds à voix haute !</h2> : juge ? <h2 className="qz-role">⚖️ Tu vérifies les réponses</h2> : <h2><Nom p={pub.players.find((p) => p.pid === s.pid)} /></h2>}
+      <div key={s.n} className="qz-tel zoom-in">{s.q}</div>
+      {juge && (solo && vu !== s.n
+        ? <button className="btn btn-big" onClick={() => { setVu(s.n); onPeek(); }}>👀 J'ai répondu, voir la réponse</button>
+        : <>
+            <div className="qz-reponse">{answer ? <><b>{answer.title}</b>{!!answer.aliases?.length && <small>ou {answer.aliases.join(', ')}</small>}</> : '…'}</div>
+            <div className="judge-btns">
+              <button className="btn btn-good btn-huge" disabled={!answer || fait === s.n} onClick={() => verdict(true)}>✅ Bon</button>
+              <button className="btn btn-bad btn-huge" disabled={!answer || fait === s.n} onClick={() => verdict(false)}>❌ Faux</button>
+            </div>
+            <small className="muted">« Je passe » compte comme faux.</small>
+          </>)}
+      <Dernier s={s} />
     </div>
   );
 }

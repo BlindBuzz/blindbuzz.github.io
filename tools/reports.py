@@ -32,6 +32,12 @@ for f in BANK.get('quizz', []):
         for l in th['q']:
             BY_ID[id_question(th['id'], l[0])] = {'title': f'{l[0]} -> {l[1]}', 'category': 'quizz ' + th['id']}
 
+for th, ind, r, *_ in BANK.get('quizzLongues', []):
+    BY_ID[id_question('f-' + th, ind[0])] = {'title': f'{ind[0]} … -> {r}', 'category': 'face à face ' + th}
+for titre, _, qs in BANK.get('quizzSuite', []):
+    for l in qs:
+        BY_ID[id_question('s', l[0])] = {'title': f'{l[0]} -> {l[1]}', 'category': '4 à la suite : ' + titre}
+
 reports = call('reports')['reports']
 if not reports:
     print('aucun signalement')
