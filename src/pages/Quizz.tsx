@@ -36,7 +36,7 @@ export default function QuizzPage() {
           <h1>🧠 Quizz<b>Buzz</b></h1>
           <p>Culture générale et pop culture, avec les téléphones comme buzzers. {quizz ? `${quizz.tracks.length.toLocaleString('fr-FR')} questions, ${quizz.suites.length} thèmes surprises et ${quizz.longues.length} face à face.` : ''}</p>
         </div>
-        {quizz && <ChoixEpreuves reglages={reglages} sansFin={!nombre} onChange={(epreuves) => { const r = { ...reglages, epreuves }; setReglages(r); garderReglagesQuizz(r); }} />}
+        {quizz && <ChoixEpreuves reglages={reglages} sansFin={!nombre} onChange={(p) => { const r = { ...reglages, ...p }; setReglages(r); garderReglagesQuizz(r); }} />}
         {quizz ? <QuizzThemes quizz={quizz} bouton="▶ Jouer" onJouer={jouer} onNombre={setNombre} /> : <p className="muted center">{bank ? 'Les questions ne sont pas encore arrivées. Recharge la page.' : 'Chargement des questions…'}</p>}
       </div>
     </div>

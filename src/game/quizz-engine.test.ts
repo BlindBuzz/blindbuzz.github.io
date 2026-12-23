@@ -153,3 +153,106 @@ describe('QuizzBuzz : les trois épreuves', () => {
     g.start(); expect(pub(g)).toMatchObject({ phase: 'intro', total: 0 });
   });
 });
+
+describe('QuizzBuzz : tournoi', () => {
+  let g: InstanceType<typeof HostGame>;
+  beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); recus = []; });
+  afterEach(() => { g?.destroy(); vi.useRealTimers(); });
+  const tournoi = (noms: string[], r: Partial<GameSettings> = {}, nBuzz = 2) => { presents = [...noms]; g = partie({ tournoi: true, duelQuestions: 1, ...r }, noms, nBuzz); g.start(); };
+  const trouve = async (pid: string) => { await jusqua(g, 'listen'); parler({ t: 'buzz', pid }); g.judge(pid, true); expect(pub(g).phase).toBe('reveal'); };
+  const score = (pid: string) => pub(g).players.find((p) => p.pid === pid)!.score;
+  /** un tour de « 4 à la suite » : `n` bonnes réponses puis on arrête */
+  const tour = async (reussites: Record<string, number>) => {
+    await jusqua(g, 'grille');
+    const { pid, arbitre } = pub(g).grille!;
+    parler({ t: 'theme', pid, i: pub(g).grille!.themes.findIndex((t) => !t.pris) }); await jusqua(g, 'serie');
+    for (let i = 0; i < reussites[pid]; i++) g.jugerSuite(true, pub(g).serie!.n);
+    if (pub(g).phase === 'serie') g.skip();
+    expect(pub(g).phase).toBe('bilan'); g.skip();
+    return { pid, arbitre };
+  };
+
+  it('5 joueurs : 5 -> 4 -> 2 -> 1, compteurs à zéro, les sortis arbitrent et ne buzzent plus', async () => {
+    tournoi(['a', 'b', 'c', 'd', 'e'], {}, 4);
+    expect(pub(g)).toMatchObject({ phase: 'epreuve', epreuve: { id: 'buzz', n: 3 }, tournoi: { places: 4, elimines: [] } });
+    for (const p of ['a', 'b', 'c', 'd']) { await trouve(p); g.skip(); }
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: ['e'], elimines: [{ pid: 'e', k: 0 }] } });
+    expect(score('a')).toBeGreaterThan(0); expect(pub(g).players.at(-1)!.pid).toBe('e');
+    await jusqua(g, 'epreuve');
+    expect(score('a')).toBe(0); expect(pub(g)).toMatchObject({ epreuve: { id: 'suite' }, tournoi: { places: 2 }, duel: undefined }); expect(pub(g).tournoi!.enCourse).toHaveLength(4);
+    const vus: string[] = [];
+    for (let i = 0; i < 4; i++) { const t = await tour({ a: 4, b: 1, c: 3, d: 0 }); vus.push(t.pid); expect(t.arbitre).toBe('e'); }
+    expect(vus.sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(pub(g)).toMatchObject({ phase: 'verdict' }); expect(pub(g).tournoi!.sortis!.sort()).toEqual(['b', 'd']);
+    expect(pub(g).players.map((p) => p.pid)).toEqual(['a', 'c', 'b', 'd', 'e']);
+    await jusqua(g, 'listen'); expect(pub(g)).toMatchObject({ epreuve: { id: 'duel' }, duel: ['a', 'c'] });
+    parler({ t: 'buzz', pid: 'b' }); expect(pub(g).phase).toBe('listen');
+    parler({ t: 'buzz', pid: 'c' }); g.judge('c', true); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'end', tournoi: { enCourse: ['c'] } });
+    expect(pub(g).players.map((p) => [p.pid, p.rank])).toEqual([['c', 1], ['a', 2], ['b', 3], ['d', 4], ['e', 5]]);
+    const soiree = JSON.parse(localStorage.getItem('buzzik.soiree')!).players as { name: string; points: number }[];
+    expect(soiree.map((p) => [p.name, p.points])).toEqual([['c', 10], ['a', 7], ['b', 5], ['d', 3], ['e', 1]]);
+    expect(pub(g).trophies!.some((t) => t.id === 'touriste')).toBe(false);
+    g.backToLobby(); expect(pub(g)).toMatchObject({ phase: 'lobby', tournoi: { elimines: [] } }); expect(pub(g).players.every((p) => p.rank === 1)).toBe(true);
+    g.start(); expect(pub(g).tournoi!.enCourse).toHaveLength(5);
+  });
+
+  it('égalité à la limite : barrage au buzz entre ces personnes, question jamais posée, sans fin impossible', async () => {
+    tournoi(['a', 'b', 'c', 'd'], {}, 2);
+    await trouve('a'); g.skip(); await trouve('b'); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { barrage: { pids: ['c', 'd'], places: 1, n: 0 } } }); expect(pub(g).tournoi!.sortis).toBeUndefined();
+    await jusqua(g, 'listen');
+    expect(pub(g)).toMatchObject({ duel: ['c', 'd'], idx: 0, total: 0, rules: { pointsRight: 1 } }); expect(g.state.trackIds).not.toContain(g.track()!.id);
+    parler({ t: 'buzz', pid: 'a' }); expect(pub(g).phase).toBe('listen');
+    const q1 = g.track()!.id; parler({ t: 'buzz', pid: 'c' }); g.judge('c', false); parler({ t: 'buzz', pid: 'd' }); g.judge('d', false);
+    await jusqua(g, 'reveal'); await jusqua(g, 'listen'); expect(g.track()!.id).not.toBe(q1); expect(pub(g).idx).toBe(1);
+    parler({ t: 'buzz', pid: 'd' }); g.judge('d', true); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: ['c'], barrage: undefined } });
+    // deuxième épreuve : trois scores nuls -> barrage pour deux places, personne ne trouve jamais
+    for (let i = 0; i < 3; i++) await tour({ a: 0, b: 0, d: 0 });
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { barrage: { places: 2 } } });
+    for (let i = 0; i < 30 && !(pub(g).phase === 'verdict' && !pub(g).tournoi!.barrage); i++) { g.skip(); expect(i).toBeLessThan(25); }
+    expect(pub(g).tournoi!.enCourse).toHaveLength(2); expect(pub(g).tournoi!.elimines).toHaveLength(2);
+    // finale sans bonne réponse : barrage avec une question longue
+    g.skip(); expect(pub(g).epreuve!.id).toBe('duel'); await jusqua(g, 'listen'); g.skip(); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { barrage: { places: 1 } } });
+    await jusqua(g, 'listen'); expect(pub(g).lecture).toBeDefined(); const [x] = pub(g).duel!;
+    parler({ t: 'buzz', pid: x }); g.judge(x, true); g.skip(); expect(pub(g)).toMatchObject({ phase: 'end', tournoi: { enCourse: [x] } });
+  });
+
+  it('3 joueurs : personne ne sort après le buzz, les points sont gardés ; 2 joueurs : idem jusqu\'à la finale', async () => {
+    tournoi(['a', 'b', 'c'], {}, 1);
+    await trouve('b'); const pts = score('b'); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: [], places: 3 } }); g.skip(); expect(score('b')).toBe(pts);
+    g.destroy(); tournoi(['a', 'b'], {}, 1); await trouve('a'); g.skip(); g.skip(); await tour({ a: 0, b: 1 }); await tour({ a: 0, b: 1 });
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: [] } }); g.skip(); expect(pub(g).epreuve!.id).toBe('duel'); expect(score('a')).toBeGreaterThan(0);
+  });
+
+  it('seul en salle : pas de tournoi ; les autres partent : la dernière personne gagne', async () => {
+    tournoi(['a']); expect(pub(g).phase).toBe('lobby'); g.destroy();
+    tournoi(['a', 'b', 'c', 'd']); await jusqua(g, 'listen');
+    for (const p of ['b', 'c', 'd']) { presents = ['a']; parler({ t: 'leave', pid: p }); }
+    await avancer(500); expect(pub(g)).toMatchObject({ phase: 'end', tournoi: { enCourse: ['a'] } });
+  });
+
+  it('téléphone éteint depuis longtemps : ne prend pas une place ; arrivée tardive : regarde', async () => {
+    tournoi(['a', 'b', 'c', 'd', 'e'], { listenTime: 60 }, 2);
+    await trouve('e'); presents = ['a', 'b', 'c', 'd']; g.skip(); await jusqua(g, 'listen'); await avancer(50_000);
+    parler({ t: 'buzz', pid: 'a' }); g.judge('a', true); g.skip(); // e a des points mais n'est plus là : 4 présents, 3 places
+    expect(pub(g).tournoi!.barrage).toMatchObject({ pids: ['b', 'c', 'd'], places: 2, surs: ['a'] });
+    for (const p of ['b', 'c']) { await jusqua(g, 'listen'); parler({ t: 'buzz', pid: p }); g.judge(p, true); g.skip(); }
+    expect(pub(g).tournoi!.sortis!.sort()).toEqual(['d', 'e']);
+    parler({ t: 'hello', pid: 'z', name: 'z', emoji: 'x' }); await avancer(200);
+    expect(pub(g).tournoi!.enCourse).not.toContain('z'); expect(pub(g).players.at(-1)!.pid).toBe('z');
+  });
+
+  it('partie rechargée en plein barrage : même question, mêmes personnes ; les équipes et le sans fin ne se mélangent pas au tournoi', async () => {
+    tournoi(['a', 'b', 'c', 'd'], { teams: 2 }, 1); expect(pub(g).teams).toBe(0);
+    await trouve('a'); g.skip(); expect(pub(g).tournoi!.barrage!.pids).toEqual(['b', 'c', 'd']); await jusqua(g, 'listen'); await avancer(300);
+    const q = g.track()!.id, s = HostGame.saved('t')!; g.destroy();
+    g = new HostGame(g.test, quizz.byId, quizz.tracks, { pin: '123456', local: true, trackIds: s.trackIds, restore: s, transport: canal(), quizz });
+    expect(g.track()!.id).toBe(q); expect(pub(g).duel).toEqual(['b', 'c', 'd']); g.togglePause(); await trouve('c'); expect(pub(g).found[0].pid).toBe('c');
+    g.destroy(); g = partie({ tournoi: true }); g.test = { ...g.test, infinite: { categories: ['quizz'], difficulties: [], keywords: [] } };
+    g.start(); expect(pub(g)).toMatchObject({ phase: 'intro', tournoi: undefined });
+  });
+});

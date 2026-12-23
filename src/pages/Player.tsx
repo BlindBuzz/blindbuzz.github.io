@@ -6,7 +6,7 @@ import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
 import { SalleTel, type PriveRecu } from '../components/SalleTel';
-import { AnnonceEpreuve, Bilan, Dernier, Grille, Marches, Nom, PointsDuel, QuestionLue } from '../components/Epreuves';
+import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, QuestionLue, VerdictTournoi } from '../components/Epreuves';
 import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
@@ -140,7 +140,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
   const tr = useRef<Transport | null>(null);
   const meRef = useRef(me);
   meRef.current = me;
-  const roundKey = pub ? `${pub.epreuve?.id ?? ''}${pub.idx}` : '';
+  const roundKey = pub ? `${pub.epreuve?.id ?? ''}${pub.tournoi?.barrage ? 'b' : ''}${pub.idx}` : '';
   const roundRef = useRef(roundKey);
   roundRef.current = roundKey;
 
@@ -269,8 +269,8 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
     <div className={`app phone phase-${pub.phase}`} data-phase={pub.phase}>
       <header className="phone-top" style={pub.teams ? { borderBottom: `4px solid ${TEAMS[mine?.team ?? 0].color}` } : undefined}>
         <span className="pt-me">{pub.teams ? TEAMS[mine?.team ?? 0].emoji : me.emoji} {me.name}</span>
-        {pub.phase !== 'lobby' && !(pub.target === 'culture' && ['end', 'epreuve'].includes(pub.phase)) && pub.epreuve?.id !== 'suite' && <span className="pt-idx">{pub.idx + 1}{pub.total ? `/${pub.total}` : ''}</span>}
-        <span className="pt-score">{mine ? <><CountUp value={mine.score} /> pt{mine.score > 1 ? 's' : ''} · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
+        {pub.phase !== 'lobby' && !(pub.target === 'culture' && ['end', 'epreuve', 'verdict'].includes(pub.phase)) && (pub.epreuve?.id !== 'suite' || pub.tournoi?.barrage) && <span className="pt-idx">{pub.tournoi?.barrage ? '⚡ Barrage' : `${pub.idx + 1}${pub.total ? `/${pub.total}` : ''}`}</span>}
+        <span className="pt-score">{mine && pub.tournoi && (pub.phase === 'end' || horsCourse(pub, me.pid)) ? (pub.phase === 'end' ? placeTournoi(pub, me.pid) : '👀 Hors course') : mine ? <><CountUp value={mine.score} /> pt{mine.score > 1 ? 's' : ''} · {mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></> : '…'}</span>
         {net !== 'online' && <span className="net net-connecting" />}
       </header>
       <main className="phone-main" key={pub.phase === 'buzz' ? 'listen' : pub.phase}>
@@ -290,10 +290,10 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
                 ))}
               </div>
             )}
-            <div className="mode-tip">{pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : des questions de culture générale, avec ton téléphone comme buzzer. Les règles de chaque épreuve arrivent sur le grand écran.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
+            <div className="mode-tip">{pub.tournoi ? '🏆 Tournoi QuizzBuzz : trois épreuves, et les derniers sortent à la fin de chacune. Ton téléphone est ton buzzer.' : pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : des questions de culture générale, avec ton téléphone comme buzzer. Les règles de chaque épreuve arrivent sur le grand écran.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
-        {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' ? pub.rules.pointsRight : undefined} small /></div>}
+        {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' && !pub.tournoi?.barrage ? pub.rules.pointsRight : undefined} small /></div>}
         {pub.phase === 'intro' && (
           <div className="col center">
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
@@ -310,6 +310,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
             onPeek={() => send({ t: 'peek', pid: me.pid })} onJuge={(ok, n) => { navigator.vibrate?.(30); send({ t: 'juge', pid: me.pid, ok, n }); }} />
         )}
         {pub.phase === 'bilan' && pub.serie && <Bilan pub={pub} petit />}
+        {pub.phase === 'verdict' && pub.tournoi && <VerdictTournoi pub={pub} me={me.pid} />}
         {pub.lecture && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="qz-lecture-tel"><PointsDuel pub={pub} /><QuestionLue pub={pub} offset={offset} petit /></div>}
         {pub.target === 'annee' && pub.shown && (pub.phase === 'listen' || pub.phase === 'buzz') && (
           <div className="shown-row"><CardView card={pub.shown} compact /></div>
@@ -317,7 +318,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
         {pub.special && (pub.phase === 'listen' || pub.phase === 'buzz' || pub.phase === 'reveal') && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && (
           <div className="special-row"><SpecialBadge kind={pub.special} /></div>
         )}
-        {pub.duel && !pub.duel.includes(me.pid) && pub.phase === 'listen' && <div className="col center"><h2>{pub.duel.map((pid, i) => <span key={pid}>{i > 0 && ' contre '}<Nom p={pub.players.find((p) => p.pid === pid)} /></span>)}</h2><p className="muted">Tu regardes ce face à face. Ne souffle pas 🤫</p></div>}
+        {pub.duel && !pub.duel.includes(me.pid) && pub.phase === 'listen' && <div className="col center"><h2>{pub.duel.map((pid, i) => <span key={pid}>{i > 0 && ' contre '}<Nom p={pub.players.find((p) => p.pid === pid)} /></span>)}</h2><p className="muted">Tu regardes ce {pub.tournoi?.barrage ? 'barrage' : 'face à face'}. Ne souffle pas 🤫</p></div>}
         {pub.mode === 'buzzer' && (pub.phase === 'buzz' || (pub.phase === 'listen' && (!pub.duel || pub.duel.includes(me.pid)))) && (
           <BuzzerPad pub={pub} me={me} offset={offset} sent={buzzSent}
             answer={answer && answer.round === roundKey ? answer.card : null}
@@ -363,7 +364,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
           </div>
         )}
         {pub.phase === 'scores' && mine && (
-          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} points</p>{pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}</div>
+          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} point{mine.score > 1 ? 's' : ''}</p>{pub.tournoi && (horsCourse(pub, me.pid) ? <p className="muted">👀 Hors course</p> : enDanger(pub, mine) ? <p className="qz-role">🔥 Zone rouge : seuls les {pub.tournoi.places} premiers scores continuent.</p> : null)}{pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}</div>
         )}
         {pub.phase === 'end' && mine && (
           <div className="col center">
@@ -371,7 +372,8 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
             {(pub.trophies ?? []).some((t) => t.pid === me.pid) && <EmojiRain emojis={(pub.trophies ?? []).filter((t) => t.pid === me.pid).map((t) => t.icon)} count={22} />}
             <div className="big-emoji fx-good">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
             <h2>{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup> sur {pub.players.length}</h2>
-            <p>{mine.score} points · garde ton téléphone, le prochain jeu arrive !</p>
+            {pub.tournoi && <p className="qz-role">{mine.rank === 1 ? '🏆 Tu gagnes le tournoi !' : placeTournoi(pub, me.pid, true)}</p>}
+            <p>{pub.tournoi ? 'Garde' : `${mine.score} points · garde`} ton téléphone, le prochain jeu arrive !</p>
             {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
             {pub.gage?.pids.includes(me.pid) && (
               <div className="my-gage" style={{ animationDelay: '3s' }}>

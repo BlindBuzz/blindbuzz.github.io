@@ -101,6 +101,8 @@ export interface GameSettings {
   duelQuestions?: number;
   tempsSuite?: number;
   duelTous?: boolean;
+  /** QuizzBuzz : les trois épreuves d'affilée, avec des éliminés à la fin de chacune (sans équipes) */
+  tournoi?: boolean;
   mode: GameMode;
   /** Le jeu : BlindBuzz (absent ou 'titre') ou TimeBuzz ('annee') */
   target?: GameTarget;

@@ -120,6 +120,10 @@ Une question = un `Track` sans audio (`category: 'quizz'`, `title` = réponse, `
   meilleure série = 1/3/6/10 points ; un autre joueur (« arbitre », à tour de rôle) reçoit la réponse sur son téléphone et valide (`juge` avec le numéro de la question). Seul en jeu : on valide soi-même.
   3. **Face à face** : question en 4 indices lue mot à mot à la vitesse d'une voix (`minutage`), 4/3/2/1 points selon l'indice en cours ; les deux meilleurs scores (ex æquo compris), ou tout le monde (`duelTous`, équipes, moins de 3).
   Les indices suivants ne quittent JAMAIS le grand écran avant d'être lus (`PubLecture`).
+- **Tournoi** (`GameSettings.tournoi`, demande de Gabin, 23/12/2026 : « les 3 modes d'affilée avec élimination à chaque fin d'épreuve ») : les trois épreuves obligatoires, ni équipes ni partie sans fin, au moins 2 joueurs.
+  `placesTournoi` = combien continuent (4 -> 3 -> 2 -> 1, 8 -> 5 -> 2 -> 1, 6 au plus au « 4 à la suite » ; à 3, personne ne sort après le buzz). Compteurs à zéro après une élimination, gardés si personne ne sort.
+  Égalité à la limite = barrage au buzz (`qz.barrage`, 5 questions au plus puis `departager`), en finale avec une question longue. Les personnes sorties arbitrent le « 4 à la suite ». Téléphone muet depuis 45 s en fin d'épreuve = partie.
+  Classement = épreuve atteinte, puis points (`etage`), aussi pour la soirée et le gage. Phase `verdict`, état public `PubState.tournoi`. Robot : `node tests/e2e-tournoi.mjs`.
 - **Questions PRIVÉES** comme les musiques (jamais dans le dépôt) : clés `quizz`, `quizzLongues`, `quizzSuite` de bank.json. Sources `.tmp/work/quizz/` : `themes/` (60 thèmes, au moins 100 questions chacun),
   `plus/` (questions expert + longues), `suite/A..J.json` (212 mini-thèmes, titres dans `TITRES.md`). Consignes de rédaction : `tools/QUIZZ-CONSIGNES.md`.
   `py -3 tools/quizz.py` contrôle tout, retire les doublons et assemble -> `py -3 tools/upload_bank.py`. Appelé aussi par build_bank.

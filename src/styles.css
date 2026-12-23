@@ -886,3 +886,11 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .qz-points .ici { background: var(--gold); border-color: transparent; color: #12081f; transform: scale(1.18); } .qz-points .perdu { opacity: .3; text-decoration: line-through; }
 .phone .qz-points span { width: 44px; height: 44px; font-size: 1.15em; border-radius: 12px; } .phone .qz-lecture-tel ~ .col .buzzer { width: min(58vw, 270px); }
 @media (max-width: 700px) { .qz-epreuves { grid-template-columns: 1fr; } .qz-epreuve { padding: 12px 14px; } .qz-grille { grid-template-columns: repeat(2, 1fr); } .qz-theme { padding: 9px 10px; } .qz-theme b { font-size: .92em; } }
+
+/* QuizzBuzz : tournoi */
+.qz-verdict { display: flex; flex-direction: column; align-items: center; gap: 22px; width: 100%; text-align: center; } .qz-verdict h1 { font-size: clamp(1.9em, 4.4vw, 3.3em); } .qz-verdict p { margin: 0; font-size: 1.2em; }
+.qz-verdict-liste { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 470px), 1fr)); gap: 10px 14px; width: min(1100px, 90vw); }
+.qz-verdict-ligne { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 18px; padding: 12px 20px; border-radius: 16px; border: 2px solid var(--good); background: rgba(18,184,134,.14); font-size: 1.4em; text-align: left; }
+.qz-verdict-ligne small { color: var(--muted); font-size: .75em; } .qz-verdict-ligne b { font-size: .8em; } .qz-verdict-ligne .qz-nom { overflow: hidden; text-overflow: ellipsis; }
+.qz-verdict-ligne.sort { border-color: var(--line); background: rgba(0,0,0,.28); color: var(--muted); }
+.score-row.danger .score-rank, .score-row.danger .score-pts { color: #ff8787; } .score-row.danger .score-bar div { background: #e03131; } .score-row.hors { opacity: .4; }

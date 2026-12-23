@@ -92,3 +92,35 @@ export function duellistes(joueurs: { pid: string; score: number }[]): string[] 
   const deuxieme = [...joueurs].sort((a, b) => b.score - a.score)[1].score;
   return joueurs.filter((p) => p.score >= deuxieme).map((p) => p.pid);
 }
+
+// ---------- tournoi : les derniers sortent à la fin de chaque épreuve ----------
+/** Au plus 6 personnes au « 4 à la suite » (chacun son tour : au-delà, l'attente est trop longue) */
+const MAX_SUITE = 6;
+/** Questions de barrage avant de départager autrement */
+export const MAX_BARRAGE = 5;
+
+/** Combien de personnes continuent après l'épreuve `k` (0, 1, 2) quand `n` la jouent. Toujours deux finalistes ; à 3, personne ne sort après le buzz. */
+export function placesTournoi(k: number, n: number): number {
+  if (k >= 2) return Math.min(1, n);
+  if (k === 1) return Math.min(2, n);
+  return n <= 3 ? n : Math.min(MAX_SUITE, n - Math.floor((n - 2) / 2));
+}
+
+/** Qui continue à coup sûr, et qui doit jouer un barrage (égalité à la limite) pour les `places` restantes */
+export function classerTournoi(joueurs: { pid: string; score: number }[], places: number): { surs: string[]; barrage: string[]; places: number } {
+  const l = [...joueurs].sort((a, b) => b.score - a.score);
+  if (l.length <= places) return { surs: l.map((p) => p.pid), barrage: [], places: 0 };
+  const limite = l[places - 1].score;
+  if (l[places].score < limite) return { surs: l.slice(0, places).map((p) => p.pid), barrage: [], places: 0 };
+  const surs = l.filter((p) => p.score > limite).map((p) => p.pid);
+  return { surs, barrage: l.filter((p) => p.score === limite).map((p) => p.pid), places: places - surs.length };
+}
+
+/** Barrage sans vainqueur : le plus de bonnes réponses dans la partie, puis le moins d'erreurs, puis la rapidité */
+export function departager(pids: string[], manches: { found: { pid: string; ms?: number }[]; missed?: string[] }[]): string[] {
+  const bilan = (pid: string) => {
+    const f = manches.flatMap((m) => m.found.filter((x) => x.pid === pid));
+    return { bon: f.length, faux: manches.filter((m) => m.missed?.includes(pid)).length, ms: f.length ? f.reduce((t, x) => t + (x.ms ?? 0), 0) / f.length : 0 };
+  };
+  return pids.map((pid) => ({ pid, b: bilan(pid) })).sort((x, y) => y.b.bon - x.b.bon || x.b.faux - y.b.faux || x.b.ms - y.b.ms).map((x) => x.pid);
+}

@@ -5,9 +5,9 @@ import type { Category, Difficulty, Epreuve, GameMode, TypedScoring } from '../t
 
 /**
  * QuizzBuzz ajoute : epreuve = annonce d'une épreuve ; et pour « 4 à la suite » : grille = choix du thème,
- * serie = les questions s'enchaînent, bilan = résultat de ce tour
+ * serie = les questions s'enchaînent, bilan = résultat de ce tour ; verdict = tournoi, qui continue et qui sort
  */
-export type Phase = 'lobby' | 'intro' | 'listen' | 'buzz' | 'reveal' | 'scores' | 'end' | 'epreuve' | 'grille' | 'serie' | 'bilan';
+export type Phase = 'lobby' | 'intro' | 'listen' | 'buzz' | 'reveal' | 'scores' | 'end' | 'epreuve' | 'grille' | 'serie' | 'bilan' | 'verdict';
 
 /** Manche spéciale d'une musique */
 export type SpecialKind = 'double' | 'rapide' | 'flash' | 'bonus' | 'final';
@@ -116,6 +116,18 @@ export interface PubSerie {
 /** Face à face : seulement les indices déjà lus (et celui qui commence), et le temps de lecture écoulé à l'heure `now` */
 export interface PubLecture { indices: string[]; ecoule: number; points: number }
 
+/** Tournoi : qui est encore en course, combien continueront après cette épreuve */
+export interface PubTournoi {
+  enCourse: string[];
+  places: number;
+  /** sortis du tournoi, et à quelle épreuve (0 = la première) */
+  elimines: { pid: string; k: number }[];
+  /** écran « verdict » : qui vient de sortir */
+  sortis?: string[];
+  /** égalité à la limite : ces personnes jouent les places restantes au buzz (`n` = numéro de la question, 0 = annonce) */
+  barrage?: { pids: string[]; places: number; surs: string[]; n: number };
+}
+
 export interface PubState {
   pin: string;
   title: string;
@@ -153,7 +165,8 @@ export interface PubState {
   grille?: PubGrille;
   serie?: PubSerie;
   lecture?: PubLecture;
-  /** face à face : qui joue (absent = tout le monde) */
+  tournoi?: PubTournoi;
+  /** face à face ou barrage : qui joue (absent = tout le monde) */
   duel?: string[];
   /** TimeBuzz : l'œuvre affichée dès le début (intro, écoute), sans l'année */
   shown?: ShownCard;

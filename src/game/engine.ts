@@ -4,14 +4,14 @@ import { pushResult, reportTrack } from '../cloud';
 import { roundRate } from '../difficulty';
 import { pickGage } from '../gages';
 import { markPlayed, matches, moinsJoues, pickTracks, shuffle } from '../generate';
-import type { Card, Msg, PubEncore, Phase, PubGage, PubGrille, PubLecture, PubSerie, PubState, PubWrong, PubYearRes, RemoteCmd, ShownCard, SpecialKind, Verdict } from '../net/protocol';
+import type { Card, Msg, PubEncore, Phase, PubGage, PubGrille, PubLecture, PubSerie, PubState, PubTournoi, PubWrong, PubYearRes, RemoteCmd, ShownCard, SpecialKind, Verdict } from '../net/protocol';
 import { REACTIONS } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
 import { DEFAULT_SETTINGS, isQuizz, isTime, type BlindTest, type Category, type Epreuve, type Filters, type GameSettings, type Track } from '../types';
 import { ageFactor, artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
-import { APRES_LECTURE, BUT_SUITE, choisirArbitre, choisirQuestion, duellistes, dureeLecture, indiceA, niveauSuite, planEpreuves, pointsDuel, pointsSuite, prochainJoueur } from './epreuves';
+import { APRES_LECTURE, BUT_SUITE, choisirArbitre, choisirQuestion, classerTournoi, departager, duellistes, dureeLecture, indiceA, MAX_BARRAGE, niveauSuite, placesTournoi, planEpreuves, pointsDuel, pointsSuite, prochainJoueur, TOUTES } from './epreuves';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -39,6 +39,10 @@ const GRILLE_MS = 30000;
 /** thème choisi : 3, 2, 1 avant la première question */
 const PRET_MS = 3600;
 const BILAN_MS = 7000;
+/** tournoi : qui continue, qui sort */
+const VERDICT_MS = 11000;
+/** tournoi : téléphone muet depuis aussi longtemps à la fin d'une épreuve = la personne est partie */
+const PARTI_MS = 45000;
 /** l'indice suivant part un peu en avance : il est déjà là quand la lecture y arrive */
 const AVANCE_INDICE_MS = 700;
 /** « Encore ! » : la fiche ne dure jamais plus que ça, même si l'extrait est très long */
@@ -97,8 +101,12 @@ interface GameS {
   /** la partie a déjà été ajoutée au classement de la soirée */
   recorded?: boolean;
   /** QuizzBuzz : les épreuves. `trackIds` = questions du buzz, puis celles du face à face à partir de `nBuzz` */
-  qz?: { plan: Epreuve[]; k: number; base: string[]; nBuzz: number; /** l'épreuve est finie, on montre le classement */ fin?: boolean; duel?: string[]; suite?: SuiteS };
+  qz?: { plan: Epreuve[]; k: number; base: string[]; nBuzz: number; /** l'épreuve est finie, on montre le classement */ fin?: boolean; duel?: string[]; suite?: SuiteS; tournoi?: TournoiS; barrage?: BarrageS; /** questions de barrage déjà posées */ bonus?: string[] };
 }
+
+/** Tournoi : `enCourse` absent = première épreuve, tout le monde joue (même quelqu'un qui arrive en retard) */
+interface TournoiS { enCourse?: string[]; elimines: { pid: string; k: number }[]; sortis?: string[] }
+interface BarrageS { pids: string[]; places: number; surs: string[]; n: number; q?: string }
 
 /** « 4 à la suite » */
 interface SuiteS {
@@ -159,6 +167,7 @@ export class HostGame {
     this.quizz = opts.quizz;
     // TimeBuzz : réponse écrite uniquement (une seule année par joueur), jamais de buzzer
     if (isTime(this.cfg)) this.cfg.mode = 'ecrit';
+    if (isQuizz(this.cfg) && this.cfg.tournoi && !test.infinite) this.cfg.teams = 0; // tournoi : chacun pour soi
     this.s = opts.restore ?? {
       pin: opts.pin, local: opts.local, phase: 'lobby', idx: 0, trackIds: opts.trackIds, players: [],
       deadline: 0, dur: 0, listenLeft: 0, blocked: [], found: [], wrongs: [], history: [], roundId: 0, remoteKey: opts.remoteKey || newKey(),
@@ -168,6 +177,8 @@ export class HostGame {
       // sauvegardes d'avant les équipes / la télécommande : valeurs par défaut
       this.s.remoteKey ||= newKey();
       this.s.history ??= [];
+      // les téléphones se reconnectent : personne n'est « parti » pendant la coupure
+      if (this.s.qz?.tournoi) for (const p of this.s.players) p.lastSeen = Math.max(p.lastSeen, Date.now() - ONLINE_MS);
       if (this.cfg.teams) for (const p of this.s.players) if (p.team === undefined || p.team >= this.cfg.teams) p.team = this.nextTeam();
       // après un rechargement : on reprend en pause, l'animateur relance quand il est prêt
       if (this.s.phase !== 'lobby' && this.s.phase !== 'end' && this.s.pausedLeft === undefined) {
@@ -187,7 +198,7 @@ export class HostGame {
   get state() { return this.s; }
   /** adresse de la télécommande : seulement pour l'écran de l'animateur */
   get remoteKey() { return this.s.remoteKey; }
-  track(i = this.s.idx): Track | undefined { return this.byId.get(this.s.trackIds[i]); }
+  track(i = this.s.idx): Track | undefined { const b = this.s.qz?.barrage?.q; return this.byId.get(b && i === this.s.idx ? b : this.s.trackIds[i]); }
 
   subscribe(cb: (v: HostView) => void) {
     this.listeners.add(cb);
@@ -218,10 +229,11 @@ export class HostGame {
 
   private ranked() {
     const now = Date.now();
-    const sorted = [...this.s.players].sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
+    const etage = (p: PlayerS) => this.etage(p.pid); // tournoi : l'épreuve atteinte passe avant les points
+    const sorted = [...this.s.players].sort((a, b) => etage(b) - etage(a) || b.score - a.score || a.joinedAt - b.joinedAt);
     return sorted.map((p) => ({
       pid: p.pid, name: p.name, emoji: p.emoji, score: p.score,
-      rank: 1 + sorted.filter((q) => q.score > p.score).length,
+      rank: 1 + sorted.filter((q) => etage(q) > etage(p) || (etage(q) === etage(p) && q.score > p.score)).length,
       on: now - p.lastSeen < ONLINE_MS,
       team: this.cfg.teams ? p.team ?? 0 : undefined,
     }));
@@ -239,6 +251,7 @@ export class HostGame {
   private valeur(): number {
     const t = this.track();
     if (t?.indices) return pointsDuel(indiceA(t.indices, this.elapsedMs()), t.indices.length);
+    if (this.s.qz?.barrage) return 1;
     return isQuizz(this.cfg) ? t?.difficulty ?? 1 : this.settings.pointsRight;
   }
 
@@ -249,9 +262,10 @@ export class HostGame {
     const qz = isQuizz(st);
     const t = this.track();
     const inRound = s.phase === 'intro' || s.phase === 'listen' || s.phase === 'buzz';
+    const barrage = s.qz?.barrage;
     return {
-      pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: s.idx - this.debutEpreuve(),
-      total: this.test.infinite ? 0 : this.finEpreuve() - this.debutEpreuve(),
+      pin: s.pin, title: this.test.name, mode: st.mode, phase: s.phase, idx: barrage ? Math.max(0, barrage.n - 1) : s.idx - this.debutEpreuve(),
+      total: this.test.infinite || barrage ? 0 : this.finEpreuve() - this.debutEpreuve(),
       now: Date.now(), deadline: s.deadline, dur: s.dur, pausedLeft: s.pausedLeft,
       players: this.ranked(), teams: st.teams, special: s.phase === 'lobby' || s.phase === 'end' ? undefined : s.special,
       encore: this.encorePub(),
@@ -260,6 +274,7 @@ export class HostGame {
       target: yr ? 'annee' : qz ? 'culture' : undefined,
       question: qz && inRound && t ? { theme: t.franchise ?? '', emoji: t.themeEmoji ?? '🧠', text: s.phase === 'intro' || t.indices ? undefined : t.question } : undefined,
       ...(qz ? this.pubEpreuve() : {}),
+      tournoi: this.pubTournoi(),
       shown: yr && inRound ? this.shown(this.track()) : undefined,
       answered: yr && (s.phase === 'listen' || s.phase === 'reveal') ? (s.guesses ?? []).map((g) => g.pid) : undefined,
       yearRes: yr && s.phase === 'reveal' ? s.yearRes : undefined,
@@ -347,6 +362,7 @@ export class HostGame {
   }
 
   start() {
+    if (this.tournoi && this.s.players.length < 2) return;
     // TimeBuzz : une musique sans année est sautée (retirée de la liste)
     if (isTime(this.cfg)) this.s.trackIds = this.s.trackIds.filter((id) => !!this.byId.get(id)?.year);
     if (!this.s.trackIds.length) this.refill();
@@ -376,7 +392,7 @@ export class HostGame {
     s.yearRes = undefined;
     s.roundId++;
     this.lastGuess.clear();
-    s.special = pickSpecial({
+    s.special = s.qz?.barrage ? undefined : pickSpecial({
       idx: s.idx, total: this.test.infinite || !this.derniereEpreuve() ? 0 : s.trackIds.length, prevSpecial: !!s.special,
       hasArtist: !!this.track()?.artist, specials: this.settings.specials && !this.enDuel, finalTriple: this.settings.finalTriple, yearGame: isTime(this.cfg) || isQuizz(this.cfg),
     });
@@ -463,6 +479,7 @@ export class HostGame {
   }
 
   private afterReveal() {
+    if (this.s.qz?.barrage) return this.apresBarrage();
     if (this.s.qz && this.s.idx + 1 >= this.finEpreuve() && !this.test.infinite) return this.finEpreuveCourante();
     const last = this.s.idx + 1 >= this.s.trackIds.length;
     if (last && this.test.infinite) this.refill();
@@ -494,7 +511,7 @@ export class HostGame {
   private preparerQuizz() {
     const s = this.s;
     const base = s.trackIds;
-    let plan = planEpreuves(this.cfg.epreuves, !!this.test.infinite);
+    let plan = planEpreuves(this.tournoi ? TOUTES : this.cfg.epreuves, !!this.test.infinite);
     const longues = this.quizz?.longues ?? [];
     if (!base.length) plan = plan.filter((e) => e !== 'buzz');
     if (!this.quizz?.suites.length) plan = plan.filter((e) => e !== 'suite');
@@ -512,14 +529,14 @@ export class HostGame {
       if (duel.length < n) duel.push(...pickTracks(longues, { ...f, tags: undefined }, n - duel.length, new Set([...pris, ...duel])).tracks.map((t) => t.id));
     }
     s.trackIds = [...buzz, ...duel];
-    s.qz = { plan, k: 0, base, nBuzz: buzz.length };
+    s.qz = { plan, k: 0, base, nBuzz: buzz.length, tournoi: this.tournoi && plan.length === 3 ? { elimines: [] } : undefined, bonus: [] };
   }
 
   private enLigne() { const now = Date.now(); return this.s.players.filter((p) => now - p.lastSeen < ONLINE_MS); }
 
   private annoncer() {
     const qz = this.s.qz!;
-    if (this.enDuel) {
+    if (this.enDuel && !qz.tournoi) {
       const l = this.enLigne();
       const d = this.cfg.duelTous || this.cfg.teams || qz.plan.length === 1 ? l.map((p) => p.pid) : duellistes(l);
       qz.duel = d.length < l.length ? d : undefined;
@@ -540,9 +557,106 @@ export class HostGame {
 
   /** Fin d'une épreuve : classement puis épreuve suivante, ou fin de la partie */
   private finEpreuveCourante() {
+    if (this.s.qz!.tournoi) return this.classer();
     if (this.derniereEpreuve()) return this.finish();
     this.s.qz!.fin = true;
     this.setPhase('scores', SCORES_MS);
+  }
+
+  // --- tournoi : les derniers sortent à la fin de chaque épreuve ---
+
+  /** la partie est réglée en tournoi (sans équipes, pas en partie sans fin) */
+  get tournoi(): boolean { return isQuizz(this.cfg) && !!this.cfg.tournoi && !this.cfg.teams && !this.test.infinite; }
+  private enCourse(): PlayerS[] { const c = this.s.qz?.tournoi?.enCourse; return c ? this.s.players.filter((p) => c.includes(p.pid)) : this.s.players; }
+  /** encore en course > sorti à la 3e épreuve > à la 2e > à la 1re > arrivé trop tard pour jouer */
+  private etage(pid: string): number {
+    const t = this.s.qz?.tournoi;
+    return !t?.enCourse || t.enCourse.includes(pid) ? 99 : t.elimines.find((e) => e.pid === pid)?.k ?? -1;
+  }
+  /** qui a le droit de buzzer en ce moment (absent = tout le monde) */
+  private quiJoue(): string[] | undefined {
+    const qz = this.s.qz;
+    if (qz?.barrage) return qz.barrage.pids;
+    return qz?.tournoi ? qz.tournoi.enCourse : this.enDuel ? qz!.duel : undefined;
+  }
+
+  private pubTournoi(): PubTournoi | undefined {
+    const s = this.s, t = s.qz?.tournoi, b = s.qz?.barrage;
+    if (s.phase === 'lobby') return this.tournoi ? { enCourse: s.players.map((p) => p.pid), places: placesTournoi(0, s.players.length), elimines: [] } : undefined;
+    if (!t) return undefined;
+    const enCourse = this.enCourse().map((p) => p.pid);
+    return {
+      enCourse, places: placesTournoi(s.qz!.k, enCourse.length), elimines: t.elimines, sortis: s.phase === 'verdict' ? t.sortis : undefined,
+      barrage: b && { pids: b.pids, places: b.places, surs: b.surs, n: b.n },
+    };
+  }
+
+  /** Fin d'une épreuve : qui continue ? Une égalité à la limite se joue au buzz (barrage). */
+  private classer() {
+    const qz = this.s.qz!, now = Date.now(), tous = this.enCourse();
+    this.s.special = undefined;
+    const la = tous.filter((p) => now - p.lastSeen < PARTI_MS);
+    const l = la.length ? la : tous;
+    const r = classerTournoi(l, placesTournoi(qz.k, l.length));
+    if (!r.barrage.length) return this.conclure(r.surs);
+    qz.barrage = { pids: r.barrage, places: r.places, surs: r.surs, n: 0 };
+    this.onSfx('join');
+    this.setPhase('verdict', VERDICT_MS);
+  }
+
+  private conclure(continuent: string[]) {
+    const qz = this.s.qz!, t = qz.tournoi!;
+    t.sortis = this.enCourse().map((p) => p.pid).filter((pid) => !continuent.includes(pid));
+    t.elimines.push(...t.sortis.map((pid) => ({ pid, k: qz.k })));
+    t.enCourse = continuent;
+    this.s.special = undefined;
+    qz.barrage = undefined;
+    if (this.derniereEpreuve() || continuent.length < 2) return this.finish();
+    this.onSfx(t.sortis.length ? 'bad' : 'good');
+    this.setPhase('verdict', VERDICT_MS);
+  }
+
+  private apresVerdict() {
+    const qz = this.s.qz!, t = qz.tournoi!;
+    if (qz.barrage) return this.questionBarrage();
+    // compteurs à zéro ; si personne n'est sorti, les points restent pour l'épreuve suivante
+    if (t.sortis?.length) for (const p of this.enCourse()) p.score = 0;
+    t.sortis = undefined;
+    qz.k++;
+    this.annoncer();
+  }
+
+  /** réponses déjà entendues dans la partie (toutes épreuves) */
+  private entendues(): Set<string> {
+    const qz = this.s.qz, u = qz?.suite;
+    const vues = new Set([...this.s.trackIds, ...(qz?.bonus ?? [])].map((id) => normalize(this.byId.get(id)?.title ?? '')));
+    if (u) for (const g of u.grille) for (const q of this.mini(g.id)?.questions ?? []) if (u.posees.includes(q.id)) vues.add(q.cle);
+    return vues;
+  }
+
+  private questionBarrage() {
+    const qz = this.s.qz!, b = qz.barrage!;
+    b.pids = b.pids.filter((pid) => this.s.players.some((p) => p.pid === pid));
+    if (b.pids.length <= b.places) return this.conclure([...b.surs, ...b.pids]);
+    let q: Track | undefined;
+    if (b.n < MAX_BARRAGE + b.surs.length) {
+      const vues = this.entendues(), g = this.test.gen?.filters;
+      const pool = (this.enDuel ? this.quizz?.longues ?? [] : this.bank).filter((t) => !vues.has(normalize(t.title)));
+      const f: Filters = { categories: ['quizz'], difficulties: this.enDuel ? [] : g?.difficulties ?? [], keywords: [], tags: g?.tags };
+      q = pickTracks(pool, f, 1).tracks[0] ?? pickTracks(pool, { ...f, tags: undefined }, 1).tracks[0];
+    }
+    if (!q) return this.conclure([...b.surs, ...departager(b.pids, this.s.history).slice(0, b.places)]);
+    b.q = q.id;
+    b.n++;
+    (qz.bonus ??= []).push(q.id);
+    this.beginRound();
+  }
+
+  /** la première bonne réponse prend une place */
+  private apresBarrage() {
+    const b = this.s.qz!.barrage!, pid = this.s.found[0]?.pid;
+    if (pid && b.pids.includes(pid)) { b.surs = [...b.surs, pid]; b.pids = b.pids.filter((x) => x !== pid); b.places--; }
+    return b.places ? this.questionBarrage() : this.conclure(b.surs);
   }
 
   /** Face à face : ce qui a été lu jusqu'ici */
@@ -559,7 +673,7 @@ export class HostGame {
     const enJeu = s.phase === 'listen' || s.phase === 'buzz';
     return {
       epreuve: { id: this.epreuve!, k: qz.k, n: qz.plan.length },
-      duel: this.enDuel ? qz.duel : undefined,
+      duel: this.enDuel || qz.barrage ? this.quiJoue() : undefined,
       lecture: enJeu && this.enDuel ? this.lecture() : undefined,
       grille: s.phase === 'grille' ? this.pubGrille() : undefined,
       serie: s.phase === 'serie' || s.phase === 'bilan' ? this.pubSerie() : undefined,
@@ -586,10 +700,12 @@ export class HostGame {
 
   private prochainTour() {
     const s = this.s, u = s.qz!.suite!;
-    const p = prochainJoueur(this.enLigne(), u.faits);
+    const enCourse = this.enCourse();
+    const l = this.enLigne().filter((x) => enCourse.includes(x));
+    const p = prochainJoueur(l, u.faits);
     if (!p) return this.finEpreuveCourante();
     // une grille pour toute l'épreuve : autant de thèmes que de joueurs + 1 (complétée si quelqu'un arrive en cours de route)
-    const manque = Math.max(0, this.enLigne().filter((x) => !u.faits.includes(x.pid)).length + 1 - u.grille.filter((g) => !g.pris).length);
+    const manque = Math.max(0, l.filter((x) => !u.faits.includes(x.pid)).length + 1 - u.grille.filter((g) => !g.pris).length);
     if (manque) {
       const vus = new Set(u.grille.map((g) => g.id));
       u.grille.push(...moinsJoues(this.quizz!.suites.filter((t) => !vus.has(t.id)), manque).map((t) => ({ id: t.id })));
@@ -603,7 +719,9 @@ export class HostGame {
 
   private nommerArbitre() {
     const u = this.s.qz!.suite!;
-    u.arbitre = choisirArbitre(this.enLigne().map((p) => ({ pid: p.pid, team: this.cfg.teams ? p.team : undefined })), u.pid, u.arbitres);
+    // tournoi : les personnes déjà sorties arbitrent, elles restent dans le jeu et n'ont rien à y gagner
+    const l = this.enLigne(), dehors = l.filter((p) => this.etage(p.pid) < 99);
+    u.arbitre = choisirArbitre((dehors.length ? l.filter((p) => p.pid === u.pid || dehors.includes(p)) : l).map((p) => ({ pid: p.pid, team: this.cfg.teams ? p.team : undefined })), u.pid, u.arbitres);
     if (u.arbitre) u.arbitres[u.arbitre] = (u.arbitres[u.arbitre] ?? 0) + 1;
   }
 
@@ -643,9 +761,7 @@ export class HostGame {
 
   private poserQuestion() {
     const u = this.s.qz!.suite!;
-    // réponses déjà entendues au buzz ou au face à face
-    const eviter = new Set(this.s.trackIds.map((id) => normalize(this.byId.get(id)?.title ?? '')));
-    const q = choisirQuestion(this.miniEnCours?.questions ?? [], u.posees, niveauSuite(u.suite), eviter);
+    const q = choisirQuestion(this.miniEnCours?.questions ?? [], u.posees, niveauSuite(u.suite), this.entendues());
     if (!q) return this.finTour();
     u.q = q.id;
     u.posees.push(q.id);
@@ -691,6 +807,8 @@ export class HostGame {
     const s = this.s;
     if (this.gele || s.pausedLeft !== undefined) return;
     const now = Date.now();
+    // tournoi : il ne reste qu'une personne (les autres ont quitté la salle)
+    if (s.qz?.tournoi && s.phase !== 'lobby' && s.phase !== 'end' && this.enCourse().length < 2) return this.conclure(this.enCourse().map((p) => p.pid));
     if (s.phase === 'buzz' && s.buzzer && now >= s.buzzer.deadline) {
       if (s.buzzer.stage === 'speak') this.toJudge();
       else this.judge(s.buzzer.pid, false); // pas de réponse : compté faux
@@ -712,6 +830,7 @@ export class HostGame {
       case 'grille': return this.finGrille();
       case 'serie': return this.finTour();
       case 'bilan': return this.prochainTour();
+      case 'verdict': return this.apresVerdict();
     }
   }
 
@@ -749,6 +868,7 @@ export class HostGame {
     if (s.phase === 'grille') return this.finGrille();
     if (s.phase === 'serie') return this.finTour();
     if (s.phase === 'bilan') return this.prochainTour();
+    if (s.phase === 'verdict') return this.apresVerdict();
   }
 
   /** Ajoute du temps d'écoute (+10 s) */
@@ -778,20 +898,21 @@ export class HostGame {
     );
     // plusieurs épreuves : quelqu'un qui a marqué ailleurs qu'au buzz n'est pas un touriste
     if ((s.qz?.plan.length ?? 0) > 1) s.trophies = s.trophies.filter((t) => t.id !== 'touriste' || !players.find((p) => p.pid === t.pid)?.score);
+    if (s.qz?.tournoi) s.trophies = s.trophies.filter((t) => t.id !== 'touriste'); // peu de réponses = sorti tôt, pas touriste
     const quatre = suites.find((r) => r.mieux >= BUT_SUITE);
     const qui = quatre && players.find((p) => p.pid === quatre.pid);
     if (qui) s.trophies.push({ id: 'quatre', icon: '🔗', title: '4 à la suite !', pid: qui.pid, name: qui.name, emoji: qui.emoji, detail: `« ${quatre.titre} »` });
     s.gage = this.makeGage();
     if (!s.recorded && (s.history.length || suites.length)) {
       s.recorded = true;
-      try { addGame(players.map((p) => ({ name: p.name, score: p.score }))); } catch { /* stockage indisponible */ }
+      try { addGame(s.qz?.tournoi ? players.filter((p) => this.etage(p.pid) >= 0).map((p) => ({ name: p.name, score: -p.rank })) : players.map((p) => ({ name: p.name, score: p.score }))); } catch { /* stockage indisponible */ }
     }
   }
 
   /** Gage pour le dernier (ou l'équipe dernière) ; `prev` = tirage précédent (on en change) */
   private makeGage(prev?: PubGage): PubGage | undefined {
     if (!this.settings.gages) return undefined;
-    const players = this.ranked();
+    const players = this.ranked().filter((p) => this.etage(p.pid) >= 0);
     let pids: string[] = [];
     let label = '';
     if (this.settings.teams) {
@@ -800,6 +921,12 @@ export class HostGame {
       const last = tt.filter((t) => t.score === tt[tt.length - 1].score);
       pids = players.filter((p) => last.some((t) => t.team === p.team)).map((p) => p.pid);
       label = last.map((t) => `l'équipe ${TEAMS[t.team].name} ${TEAMS[t.team].emoji}`).join(' et ');
+    } else if (this.s.qz?.tournoi) {
+      const rang = Math.max(...players.map((p) => p.rank)); // dans un tournoi, le dernier est sorti le premier
+      if (rang === 1) return undefined;
+      const last = players.filter((p) => p.rank === rang);
+      pids = last.map((p) => p.pid);
+      label = last.map((p) => p.name).join(' et ');
     } else {
       if (players.length < 2) return undefined;
       const min = Math.min(...players.map((p) => p.score));
@@ -886,8 +1013,8 @@ export class HostGame {
 
   // ---------- buzzer ----------
 
-  /** face à face : cette personne regarde */
-  private horsDuel(pid: string) { const d = this.enDuel ? this.s.qz!.duel : undefined; return !!d && !d.includes(pid); }
+  /** face à face, barrage, tournoi : cette personne regarde */
+  private horsDuel(pid: string) { const d = this.quiJoue(); return !!d && !d.includes(pid); }
 
   private onBuzz(pid: string) {
     const s = this.s;
@@ -1035,7 +1162,7 @@ export class HostGame {
   /** Infos privées pour la télécommande (la réponse de la musique en cours) */
   private sendRemoteInfo(to: string) {
     if (this.s.phase === 'serie') { const q = this.questionSuite; this.t.send({ t: 'remote-info', to, title: q?.reponse ?? '', trackId: q?.id }); return; }
-    const t = ['lobby', 'end', 'epreuve', 'grille', 'bilan'].includes(this.s.phase) ? undefined : this.track();
+    const t = ['lobby', 'end', 'epreuve', 'grille', 'bilan', 'verdict'].includes(this.s.phase) ? undefined : this.track();
     this.t.send({ t: 'remote-info', to, title: t?.title ?? '', song: t?.song, artist: t?.artist, year: isTime(this.cfg) ? t?.year : undefined, trackId: t?.id });
   }
   private pushRemoteInfo() { this.remotes.forEach((rid) => this.sendRemoteInfo(rid)); }

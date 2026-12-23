@@ -59,11 +59,12 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
 
       {quizz && (
         <>
+          <label className="check"><input type="checkbox" checked={!!s.tournoi} onChange={(e) => set({ tournoi: e.target.checked, ...(e.target.checked ? { teams: 0 as const } : {}) })} /> 🏆 Tournoi : les trois épreuves d'affilée, les derniers sortent à la fin de chacune</label>
           <div className="grid-3">
             <Num label="4 à la suite : temps par joueur" value={s.tempsSuite ?? 60} onChange={(v) => set({ tempsSuite: v })} min={20} max={120} step={10} unit=" s" />
             <Num label="Face à face : questions" value={s.duelQuestions ?? 8} onChange={(v) => set({ duelQuestions: v })} min={2} max={20} />
           </div>
-          <label className="check"><input type="checkbox" checked={!!s.duelTous} onChange={(e) => set({ duelTous: e.target.checked })} /> ⚔️ Tout le monde joue le face à face (sinon, seulement les deux meilleurs scores)</label>
+          {!s.tournoi && <label className="check"><input type="checkbox" checked={!!s.duelTous} onChange={(e) => set({ duelTous: e.target.checked })} /> ⚔️ Tout le monde joue le face à face (sinon, seulement les deux meilleurs scores)</label>}
         </>
       )}
 
@@ -94,7 +95,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
         </>
       )}
 
-      <div className="field"><span>Équipes</span>
+      {!(quizz && s.tournoi) && <div className="field"><span>Équipes</span>
         <div className="seg">
           {([0, 2, 3, 4] as const).map((n) => (
             <button key={n} type="button" className={`seg-btn ${s.teams === n ? 'on' : ''}`} onClick={() => set({ teams: n })}>
@@ -103,7 +104,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
           ))}
         </div>
         <small className="muted">{s.teams ? 'Chaque joueur choisit son équipe sur son téléphone. Le score d\'équipe = la somme des points des membres.' : 'Chacun joue pour son propre score.'}</small>
-      </div>
+      </div>}
       <div className="col" style={{ gap: 8 }}>
         <label className="check"><input type="checkbox" checked={s.specials} onChange={(e) => set({ specials: e.target.checked })} /> ✨ Manches spéciales {time || quizz ? '(points doublés)' : '(points doublés, musique accélérée, extrait éclair, bonus artiste)'}</label>
         <label className="check"><input type="checkbox" checked={s.finalTriple} onChange={(e) => set({ finalTriple: e.target.checked })} /> 🔥 Dernière {quizz ? 'question' : 'musique'} : points ×3</label>

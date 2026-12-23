@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choisirArbitre, choisirQuestion, debuts, duellistes, dureeLecture, indiceA, minutage, niveauSuite, planEpreuves, pointsDuel, pointsSuite, prochainJoueur } from './epreuves';
+import { choisirArbitre, choisirQuestion, classerTournoi, debuts, departager, duellistes, dureeLecture, indiceA, minutage, niveauSuite, placesTournoi, planEpreuves, pointsDuel, pointsSuite, prochainJoueur } from './epreuves';
 
 const IND = ["Premier indice, assez long pour prendre du temps à lire.", 'Deuxième indice un peu plus simple que le premier.', 'Troisième indice encore plus clair pour tout le monde.', 'Dernier indice évident. Qui suis-je ?'];
 
@@ -43,5 +43,25 @@ describe('épreuves de QuizzBuzz', () => {
     const p = (...s: number[]) => s.map((score, i) => ({ pid: 'abcd'[i], score }));
     expect(duellistes(p(1, 9))).toEqual(['a', 'b']); expect(duellistes(p(1, 9, 5))).toEqual(['b', 'c']);
     expect(duellistes(p(5, 9, 5, 1))).toEqual(['a', 'b', 'c']); expect(duellistes(p(0, 0, 0))).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('tournoi de QuizzBuzz', () => {
+  it('combien continuent : toujours deux finalistes, des éliminés à chaque épreuve dès 4', () => {
+    expect([2, 3, 4, 5, 6, 7, 8, 10, 14, 20].map((n) => placesTournoi(0, n))).toEqual([2, 3, 3, 4, 4, 5, 5, 6, 6, 6]);
+    for (let n = 4; n <= 30; n++) { const a = placesTournoi(0, n); expect(a).toBeLessThan(n); expect(a).toBeGreaterThan(2); expect(placesTournoi(1, a)).toBe(2); }
+    expect(placesTournoi(2, 2)).toBe(1); expect(placesTournoi(1, 1)).toBe(1);
+  });
+  const j = (o: Record<string, number>) => Object.entries(o).map(([pid, score]) => ({ pid, score }));
+  it('classement net, égalité à la limite, égalité sans conséquence', () => {
+    expect(classerTournoi(j({ a: 1, b: 5, c: 3 }), 2)).toEqual({ surs: ['b', 'c'], barrage: [], places: 0 });
+    expect(classerTournoi(j({ a: 3, b: 5, c: 3, d: 0 }), 2)).toEqual({ surs: ['b'], barrage: ['a', 'c'], places: 1 });
+    expect(classerTournoi(j({ a: 5, b: 5, c: 3 }), 2)).toEqual({ surs: ['a', 'b'], barrage: [], places: 0 });
+    expect(classerTournoi(j({ a: 0, b: 0, c: 0, d: 0 }), 3)).toEqual({ surs: [], barrage: ['a', 'b', 'c', 'd'], places: 3 });
+    expect(classerTournoi(j({ a: 0, b: 0 }), 2)).toEqual({ surs: ['a', 'b'], barrage: [], places: 0 });
+  });
+  it('barrage sans vainqueur : bonnes réponses, puis erreurs, puis rapidité', () => {
+    const m = [{ found: [{ pid: 'a', ms: 5000 }], missed: ['b'] }, { found: [{ pid: 'b', ms: 1000 }] }, { found: [{ pid: 'c', ms: 2000 }] }];
+    expect(departager(['a', 'b', 'c', 'd'], m)).toEqual(['c', 'a', 'b', 'd']);
   });
 });

@@ -11,18 +11,24 @@ const joueur = (pub: PubState, pid?: string) => pub.players.find((p) => p.pid ==
 export const Nom = ({ p }: { p?: PubPlayer }) => <span className="qz-nom">{p?.emoji} {p?.name ?? '…'}</span>;
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
-/** Accueil : quelles épreuves jouer (au moins une) */
-export function ChoixEpreuves({ reglages, sansFin, onChange }: { reglages: GameSettings; sansFin: boolean; onChange: (e: Epreuve[]) => void }) {
-  const plan = planEpreuves(reglages.epreuves, sansFin);
+/** Accueil : partie classique (épreuves au choix, au moins une) ou tournoi (les trois, avec des éliminés) */
+export function ChoixEpreuves({ reglages, sansFin, onChange }: { reglages: GameSettings; sansFin: boolean; onChange: (r: Partial<GameSettings>) => void }) {
+  const tournoi = !!reglages.tournoi && !sansFin;
+  const plan = planEpreuves(tournoi ? TOUTES : reglages.epreuves, sansFin);
   return (
     <div className="col">
-      <h2>🎬 Les épreuves</h2>
+      <h2>🎬 La partie</h2>
+      <div className="seg" role="group" aria-label="Type de partie">
+        <button type="button" aria-pressed={!tournoi} className={`seg-btn ${tournoi ? '' : 'on'}`} onClick={() => onChange({ tournoi: false })}>🎲 Partie classique</button>
+        <button type="button" aria-pressed={tournoi} disabled={sansFin} className={`seg-btn ${tournoi ? 'on' : ''}`} onClick={() => onChange({ tournoi: true })}>🏆 Tournoi</button>
+      </div>
+      <p className="muted small qz-aide">{tournoi ? "Les trois épreuves d'affilée. À la fin de chacune, les derniers sortent et les compteurs repartent à zéro. Les deux meilleurs s'affrontent dans le face à face final. Dès 2 joueurs, idéal à partir de 4." : 'Tout le monde joue du début à la fin. Choisis les épreuves :'}</p>
       <div className="qz-epreuves">
         {TOUTES.map((e) => {
           const on = plan.includes(e);
           return (
-            <button key={e} aria-pressed={on} disabled={sansFin} className={`qz-epreuve ${on ? 'on' : ''}`}
-              onClick={() => { const l = TOUTES.filter((x) => (x === e ? !on : plan.includes(x))); if (l.length) onChange(l); }}>
+            <button key={e} aria-pressed={on} disabled={sansFin || tournoi} className={`qz-epreuve ${on ? 'on' : ''}`}
+              onClick={() => { const l = TOUTES.filter((x) => (x === e ? !on : plan.includes(x))); if (l.length) onChange({ epreuves: l }); }}>
               <span className="qz-ep-rang">{on ? plan.indexOf(e) + 1 : ''}</span>
               <span className="qz-ep-e">{EPREUVES[e].emoji}</span><b>{EPREUVES[e].nom}</b><small>{EPREUVES[e].regle}</small>
             </button>
@@ -45,9 +51,10 @@ export function AnnonceEpreuve({ pub, me }: { pub: PubState; me?: string }) {
       <div className="qz-annonce-e drop-big">{d.emoji}</div>
       <h1 className="zoom-in">{d.nom}</h1>
       <p className="slide-up">{d.regle}</p>
+      {pub.tournoi && <EnjeuTournoi pub={pub} me={me} />}
       {!me && <p className="muted slide-up">{d.detail}</p>}
       {duel && <div className="qz-duel pop">{duel.map((p, i) => <span key={p?.pid ?? i}>{i > 0 && <i>contre</i>}<Nom p={p} /></span>)}</div>}
-      {duel && me && <p className="qz-role">{pub.duel!.includes(me) ? '🔥 Tu es dans le face à face !' : 'Les meilleurs scores s\'affrontent. Regarde le grand écran.'}</p>}
+      {duel && me && !pub.tournoi && <p className="qz-role">{pub.duel!.includes(me) ? '🔥 Tu es dans le face à face !' : 'Les meilleurs scores s\'affrontent. Regarde le grand écran.'}</p>}
     </div>
   );
 }
@@ -150,4 +157,70 @@ export function PointsDuel({ pub }: { pub: PubState }) {
       {[4, 3, 2, 1].map((n) => <span key={n} className={n === pts ? 'ici' : n > pts ? 'perdu' : ''}>{n}{n === pts && <small>pt{n > 1 ? 's' : ''}</small>}</span>)}
     </div>
   );
+}
+
+// ---------- tournoi ----------
+
+/** Sortie du tournoi, ou arrivée trop tard : cette personne regarde */
+export const horsCourse = (pub: PubState, pid: string) => !!pub.tournoi && pub.phase !== 'lobby' && !pub.tournoi.enCourse.includes(pid);
+/** Dans la zone rouge : ne passerait pas si l'épreuve s'arrêtait maintenant */
+export const enDanger = (pub: PubState, p: PubPlayer) => !!pub.tournoi && pub.tournoi.places < pub.tournoi.enCourse.length && pub.tournoi.enCourse.includes(p.pid) && p.rank > pub.tournoi.places;
+
+const continuent = (n: number) => (n > 1 ? `les ${n} meilleurs scores continuent` : 'le meilleur score gagne le tournoi');
+
+/** Annonce d'une épreuve : combien de personnes restent, combien passeront */
+function EnjeuTournoi({ pub, me }: { pub: PubState; me?: string }) {
+  const t = pub.tournoi!, n = t.enCourse.length, finale = pub.epreuve!.k === pub.epreuve!.n - 1;
+  if (me && horsCourse(pub, me)) return <p className="qz-role">{pub.epreuve!.id === 'suite' ? '⚖️ Tu ne joues plus, mais tu peux être arbitre : garde ton téléphone\u00a0!' : '👀 Tu ne joues plus. Regarde le grand écran.'}</p>;
+  return <p className="qz-role slide-up">🏆 {finale ? 'La finale : le meilleur score gagne le tournoi\u00a0!' : t.places < n ? `${n} en course : ${continuent(t.places)}.` : `À ${n}, personne ne sort ici : les points comptent pour la suite.`}</p>;
+}
+
+const Liste = ({ pub, pids }: { pub: PubState; pids: string[] }) => <>{pids.map((pid, i) => <span key={pid}>{i > 0 && (i === pids.length - 1 ? ' et ' : ', ')}<Nom p={joueur(pub, pid)} /></span>)}</>;
+
+/** Fin d'une épreuve : qui continue, qui sort, ou barrage en cas d'égalité */
+export function VerdictTournoi({ pub, me }: { pub: PubState; me?: string }) {
+  const t = pub.tournoi!, b = t.barrage;
+  const petit = me ? 'petit' : '';
+  if (b) {
+    const reste = `${pluriel(b.places, 'place')} à prendre`;
+    return (
+      <div className={`qz-annonce ${petit}`}>
+        <div className="qz-annonce-e drop-big">⚡</div>
+        <h1 className="zoom-in">Barrage !</h1>
+        {me && <p className="qz-role">{b.pids.includes(me) ? '🔥 Tu joues ta place : prépare ton buzzer\u00a0!' : b.surs.includes(me) ? '✅ Ta place est assurée.' : horsCourse(pub, me) ? '👀 Regarde le grand écran.' : '⏳ Ton score ne suffit pas cette fois.'}</p>}
+        <p className="slide-up">Égalité entre <Liste pub={pub} pids={b.pids} /></p>
+        <p className="muted slide-up">{reste} : la première bonne réponse au buzz {b.places > 1 ? 'en prend une' : 'la prend'}.</p>
+      </div>
+    );
+  }
+  const sortis = t.sortis ?? [];
+  if (me) {
+    const sort = sortis.includes(me), dehors = horsCourse(pub, me);
+    return (
+      <div className="qz-annonce petit">
+        <div className="qz-annonce-e drop-big">{sort ? '👋' : dehors ? '👀' : '✅'}</div>
+        <h1 className="zoom-in">{sort ? "Ton tournoi s'arrête ici" : dehors ? 'Tu regardes' : 'Tu continues !'}</h1>
+        <p className="muted">{sort || dehors ? 'Garde ton téléphone : tu peux devenir arbitre, et envoyer des réactions.' : sortis.length ? 'Les compteurs repartent à zéro.' : 'Personne ne sort : tu gardes tes points.'}</p>
+      </div>
+    );
+  }
+  const lignes = pub.players.filter((p) => t.enCourse.includes(p.pid) || sortis.includes(p.pid));
+  return (
+    <div className="qz-verdict">
+      <h1 className="zoom-in">{sortis.length ? `${pluriel(t.enCourse.length, 'place')} pour la suite` : 'Personne ne sort !'}</h1>
+      <div className="qz-verdict-liste">
+        {lignes.map((p, i) => {
+          const sort = sortis.includes(p.pid);
+          return <div key={p.pid} className={`qz-verdict-ligne stagger-fade ${sort ? 'sort' : 'passe'}`} style={cssVars({ '--i': i })}><Nom p={p} /><small>{pluriel(p.score, 'point')}</small><b>{sort ? '👋 Sort du tournoi' : '✅ Continue'}</b></div>;
+        })}
+      </div>
+      <p className="muted">{sortis.length ? 'Les compteurs repartent à zéro.' : "Les points sont gardés pour l'épreuve suivante."}</p>
+    </div>
+  );
+}
+
+/** Fin du tournoi : ce qu'on écrit à la place des points */
+export function placeTournoi(pub: PubState, pid: string, long = false): string {
+  const e = pub.tournoi?.elimines.find((x) => x.pid === pid);
+  return pub.tournoi?.enCourse.includes(pid) ? (pub.tournoi.enCourse.length === 1 ? 'Victoire !' : 'En course') : !e ? 'Hors tournoi' : e.k === 2 ? 'En finale' : long ? `Jusqu'à l'épreuve ${e.k + 1}` : `Épreuve ${e.k + 1}`;
 }
