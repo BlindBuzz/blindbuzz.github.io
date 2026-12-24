@@ -1,7 +1,7 @@
 import { getApp, setApp, useApp } from '../appMode';
 import { go } from './common';
 
-const JEUX = [
+export const JEUX = [
   { id: 'blind', nom: 'BlindBuzz', emoji: '🎵', aide: 'On cherche le titre de la musique' },
   { id: 'time', nom: 'TimeBuzz', emoji: '⏱️', aide: "On cherche l'année de sortie" },
   { id: 'quizz', nom: 'QuizzBuzz', emoji: '🧠', aide: 'Culture générale au buzzer' },
@@ -15,7 +15,7 @@ const JEUX = [
 /** Onglet montré seulement quand ses questions sont en ligne */
 export const QUIZZ_PRET = true;
 
-type Id = (typeof JEUX)[number]['id'];
+export type Id = (typeof JEUX)[number]['id'];
 /** Tous les jeux du site, en haut de chaque page de l'animateur */
 export function AppSwitch({ page }: { page?: Id }) {
   const app = useApp();

@@ -1,8 +1,9 @@
 // ApéroBuzz : ce qui est gardé dans ce navigateur (joueurs, réglages, cartes déjà vues, partie en cours).
 import { useEffect, useRef, useState } from 'react';
+import { cleGardee } from '../integre/etat';
 import { choisir, REGLAGES_DEFAUT, type Joueur, type Reglages } from './core';
 
-const P = 'buzzik.apero.';
+const P = cleGardee('buzzik.apero.');
 const lire = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(P + k) || 'null') as T | null; } catch { return null; } };
 const ecrire = (k: string, v: unknown) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch { /* stockage plein ou interdit */ } };
 
@@ -35,6 +36,11 @@ export function piocher<T>(cle: string, pool: readonly T[], texte: (x: T) => str
   const x = choisir(pool, vus, texte);
   garderVus(cle, vus);
   return x;
+}
+
+/** Une autre diapo du quiz commence : les mini-jeux repartent de zéro */
+export function oublierParties() {
+  for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(`${P}partie.`)) localStorage.removeItem(k); }
 }
 
 const DUREE = 8 * 3600e3;

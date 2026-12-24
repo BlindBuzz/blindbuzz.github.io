@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Joueur } from '../apero/core';
 import { sfx } from '../audio';
 import { Ring, useLatest, useNow } from '../components/common';
+import { cleGardee } from '../integre/etat';
 import type { Track } from '../types';
 import type { ContenuJeux } from './contenu';
 import { places, type Scores } from './logic';
@@ -37,7 +38,7 @@ export function finChacun(joueurs: Joueur[], scores: Scores, texte: (n: number) 
   };
 }
 
-const ETAT = 'buzzik.jeu.etat';
+const ETAT = cleGardee('buzzik.jeu.etat');
 export const lireJeu = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) || 'null') as T | null; } catch { return null; } };
 export const ecrireJeu = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein */ } };
 

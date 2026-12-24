@@ -14,6 +14,8 @@ import { FLASH_MS, fmtYear, RAPIDE_RATE, TEAMS } from '../game/rules';
 import { pickTracks } from '../generate';
 import { getGages, resetGages, setGages } from '../gages';
 import type { PubGage, PubPlayer, PubState } from '../net/protocol';
+import { INTEGRE } from '../integre/etat';
+import { envoyer } from '../integre/pont';
 import { room, useRoom } from '../room';
 import { SalleAilleurs } from '../components/Salle';
 import { getSoiree, resetSoiree } from '../soiree';
@@ -108,7 +110,7 @@ function useGame(game: HostGame) {
   return v;
 }
 
-function Stage({ game }: { game: HostGame }) {
+export function Stage({ game }: { game: HostGame }) {
   const v = useGame(game);
   const player = useRef<TrackPlayer | null>(null);
   const [audioState, setAudioState] = useState<'loading' | 'playing' | 'paused' | 'error'>('paused');
@@ -262,10 +264,10 @@ function Stage({ game }: { game: HostGame }) {
         {inGame && pub.epreuve && pub.epreuve.n > 1 && <div className="stage-count">{EPREUVES[pub.epreuve.id].emoji} {EPREUVES[pub.epreuve.id].nom}</div>}
         {inGame && pub.tournoi && <div className="stage-count">🏆 {pub.tournoi.barrage ? 'Barrage' : `${pub.tournoi.enCourse.length} en course`}</div>}
         {inGame && !['epreuve', 'grille', 'serie', 'bilan', 'verdict'].includes(pub.phase) && !pub.tournoi?.barrage && !(pub.epreuve?.id === 'suite') && <div className="stage-count">{pub.target ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
-        <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>
-        <div className="stage-pin" title={joinUrl}>
-          {inGame && <QR text={joinUrl} size={54} />}
-          <span>PIN <b className="pin">{pub.pin}</b></span>
+        {!INTEGRE && <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>}
+        <div className="stage-pin" title={INTEGRE ? undefined : joinUrl}>
+          {!INTEGRE && inGame && <QR text={joinUrl} size={54} />}
+          {!INTEGRE && <span>PIN <b className="pin">{pub.pin}</b></span>}
           <span className={`net net-${v.net}`} title={v.net === 'online' ? 'Connecté' : 'Connexion…'} />
         </div>
       </header>
@@ -347,14 +349,14 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
   const [themes, setThemes] = useState(false);
   const kick = (p: { pid: string; name: string }) => { if (confirm(`Retirer ${p.name} ?`)) game.kick(p.pid); };
   return (
-    <div className="lobby">
-      <div className="lobby-join card glass">
+    <div className={`lobby ${INTEGRE ? 'sans-qr' : ''}`}>
+      {!INTEGRE && <div className="lobby-join card glass">
         <div className="lobby-step">Scanne pour jouer</div>
         <QR text={joinUrl} size={260} />
         <div className="lobby-url">{joinUrl.replace(/^https?:\/\//, '').replace(/#.*/, '')}</div>
         <div className="lobby-pin">PIN <b>{pub.pin}</b></div>
         {local && <a className="small" href={joinUrl} target="_blank" rel="noreferrer">Mode test : ouvrir un joueur dans un nouvel onglet</a>}
-      </div>
+      </div>}
       <div className="lobby-side col">
         <div className="mode-banner">
           {pub.target === 'annee'
@@ -394,10 +396,10 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
           </div>
         )}
         <div className="spacer" />
-        <div className="row">
+        {!INTEGRE && <div className="row">
           <button className="btn grow" onClick={() => setThemes(true)}>🎨 Changer de thème</button>
           <button className="btn" onClick={() => go(pub.target === 'culture' ? '/quizz' : '/host')} title="La salle reste ouverte">← Changer de jeu</button>
-        </div>
+        </div>}
         <button className="btn btn-primary btn-huge" disabled={pub.players.length < (pub.tournoi ? 2 : 1)} onClick={() => { sfx.unlock(); game.start(); }}>
           ▶ {pub.tournoi ? 'Lancer le tournoi' : pub.target === 'culture' ? 'Lancer le quiz' : 'Lancer le blind test'}
         </button>
@@ -654,6 +656,7 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
       <div className="row center-row end-actions">
         {n < steps.length - 1 && <button className="btn btn-primary" onClick={() => setN(n + 1)}>{steps[n + 1] === 'trophees' ? '🏅 Les trophées' : '🎲 Le gage'} →</button>}
         {n > 0 && <button className="btn" onClick={() => setN(n - 1)}>← Retour</button>}
+        {INTEGRE ? <button className="btn btn-primary btn-big" onClick={() => envoyer({ t: 'suite', cle: game.test.id })}>▶ Continuer le quiz</button> : <>
         <button className="btn" onClick={() => setSoiree(true)}>🌙 Classement de la soirée</button>
         {game.settings.gages && <button className="btn btn-ghost" onClick={() => setGagesOpen(true)}>✏️ Mes gages</button>}
         <button className="btn btn-primary" onClick={() => game.backToLobby()}>🔁 Rejouer avec les mêmes joueurs</button>
@@ -662,7 +665,7 @@ function End({ pub, game }: { pub: PubState; game: HostGame }) {
         {pub.target === 'culture'
           ? <button className="btn" onClick={() => { HostGame.clearSaved(); go('/host'); }}>🎵 Passer à BlindBuzz</button>
           : QUIZZ_PRET && <button className="btn" onClick={() => { HostGame.clearSaved(); go('/quizz'); }}>🧠 Passer à QuizzBuzz</button>}
-        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/apero'); }}>🍻 Passer à ApéroBuzz</button>
+        <button className="btn" onClick={() => { HostGame.clearSaved(); go('/apero'); }}>🍻 Passer à ApéroBuzz</button></>}
       </div>
       {soiree && <SoireeModal onClose={() => setSoiree(false)} />}
       {gagesOpen && <GagesModal onClose={() => setGagesOpen(false)} />}

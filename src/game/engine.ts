@@ -1,3 +1,4 @@
+import { cleGardee, INTEGRE } from '../integre/etat';
 import { acceptedAnswers, bankUrl, checkAnswer, normalize } from '../bank';
 import type { MiniTheme, QuestionSuite, Quizz } from '../quizz';
 import { pushResult, reportTrack } from '../cloud';
@@ -127,7 +128,7 @@ export interface HostView {
   net: NetStatus;
 }
 
-const SAVE_KEY = 'buzzik.game';
+const SAVE_KEY = cleGardee('buzzik.game');
 
 export class HostGame {
   private s: GameS;
@@ -903,7 +904,7 @@ export class HostGame {
     const qui = quatre && players.find((p) => p.pid === quatre.pid);
     if (qui) s.trophies.push({ id: 'quatre', icon: '🔗', title: '4 à la suite !', pid: qui.pid, name: qui.name, emoji: qui.emoji, detail: `« ${quatre.titre} »` });
     s.gage = this.makeGage();
-    if (!s.recorded && (s.history.length || suites.length)) {
+    if (!s.recorded && !INTEGRE && (s.history.length || suites.length)) { // dans une diapo Ouizz, c'est le quiz qui compte
       s.recorded = true;
       try { addGame(s.qz?.tournoi ? players.filter((p) => this.etage(p.pid) >= 0).map((p) => ({ name: p.name, score: -p.rank })) : players.map((p) => ({ name: p.name, score: p.score }))); } catch { /* stockage indisponible */ }
     }

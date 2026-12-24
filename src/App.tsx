@@ -13,6 +13,7 @@ import { room } from './room';
 const AperoPage = lazy(() => import('./pages/Apero'));
 const QuizzPage = lazy(() => import('./pages/Quizz'));
 const PageJeu = lazy(() => import('./jeux/PageJeu'));
+const PageIntegre = lazy(() => import('./integre/Page'));
 
 // Adresses :
 //   #/            -> rejoindre une partie (téléphones) : saisir le PIN
@@ -25,6 +26,7 @@ const PageJeu = lazy(() => import('./jeux/PageJeu'));
 //   #/quizz       -> QuizzBuzz : choix des thèmes (la partie se joue ensuite dans #/run/<id>)
 //   #/avant, #/bluff, #/draw, #/mime, #/geo, #/pop -> jeux à téléphones (src/jeux) ; ?l=1 = salle de test
 //   #/apero[/jeu] -> ApéroBuzz, mini-jeux de soirée
+//   #/integre/choix, /partie, /tel -> BlindBuzz dans un cadre d'Ouizz (src/integre)
 const ANIMATEUR = ['host', 'banque', 'edit', 'run', 'apero', 'quizz', 'avant', 'bluff', 'draw', 'mime', 'geo', 'pop'];
 
 export function App() {
@@ -43,6 +45,7 @@ export function App() {
     case 'avant': case 'bluff': case 'draw': case 'mime': case 'geo': case 'pop':
       return <BankGate><Suspense fallback={null}><PageJeu key={page} jeu={page} local={local} /></Suspense></BankGate>;
     case 'apero': return <BankGate><Suspense fallback={null}><AperoPage jeu={arg} /></Suspense></BankGate>;
+    case 'integre': return <Suspense fallback={null}><PageIntegre role={arg} /></Suspense>;
     case 'r': return <RemotePage key={arg} pin={arg} local={local} k={query.get('k') ?? ''} />;
     case 'j': return <PlayerPage key={arg} pin={arg} local={local} />;
     default: return <JoinPage />;

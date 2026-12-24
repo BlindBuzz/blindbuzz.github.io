@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { DIFFICULTIES, normalize } from '../bank';
 import { garderChoix, lireChoix, nomPartie, type ChoixQuizz, type Quizz } from '../quizz';
+import { INTEGRE } from '../integre/etat';
 import type { Difficulty } from '../types';
 
-export const NOMBRES = [10, 20, 30, 50, 0];
+/** 0 = sans fin (pas dans une diapo Ouizz : le quiz doit pouvoir continuer) */
+export const NOMBRES = INTEGRE ? [5, 10, 15, 20, 30] : [10, 20, 30, 50, 0];
 
 /** Choisir un ou plusieurs thèmes, les niveaux et le nombre de questions (accueil de QuizzBuzz et « Changer de thème ») */
 export function QuizzThemes({ quizz, bouton, onJouer, onNombre }: { quizz: Quizz; bouton: string; onJouer: (c: ChoixQuizz) => void; onNombre?: (n: number) => void }) {

@@ -2,6 +2,11 @@
 // Un <audio> par extrait, préchargé à l'avance pour que la musique démarre tout de suite.
 // Fondu à l'arrêt et à la reprise pour éviter les coupures sèches.
 
+/** Bouton 🔇 d'Ouizz (et son aperçu, muet au départ) : plus aucun son, sans arrêter la partie */
+let muet = false;
+const lecteurs = new Set<TrackPlayer>();
+export const couperSon = (oui: boolean) => { muet = oui; lecteurs.forEach((l) => l.couper(oui)); };
+
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export class TrackPlayer {
@@ -16,9 +21,13 @@ export class TrackPlayer {
   /** l'extrait suivant est prêt à jouer */
   onState: (s: 'loading' | 'playing' | 'paused' | 'error') => void = () => {};
 
+  constructor() { lecteurs.add(this); }
+  couper(oui: boolean) { for (const e of [this.el, this.next?.el]) if (e) e.muted = oui; }
+
   private make(url: string) {
     const el = new Audio();
     el.preload = 'auto';
+    el.muted = muet;
     el.loop = true; // extrait plus court que l'écoute + la fiche (ex. mode écrit, 20 s) : il repart au début au lieu d'un blanc
     el.src = url;
     el.load();
@@ -126,6 +135,7 @@ let ctx: AudioContext | null = null;
 const ac = () => (ctx ??= new AudioContext());
 
 function tone(freq: number, at: number, dur: number, type: OscillatorType = 'sine', gain = 0.25, slide?: number) {
+  if (muet) return;
   const c = ac();
   const o = c.createOscillator();
   const g = c.createGain();

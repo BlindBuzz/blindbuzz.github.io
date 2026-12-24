@@ -177,6 +177,17 @@ Un seul code, une seule connexion et les mêmes joueurs pour TOUS les jeux du si
 - Téléphone : garde sa salle (`buzzik.salle`, 12 h), `#/` y renvoie tout seul ; « Le grand écran ne répond plus » après 45 s de silence.
 - Tests : `room.test.ts`, `node tests/e2e-soiree.mjs` (soirée entière BlindBuzz -> ApéroBuzz -> TimeBuzz ; `--online` = vrai réseau).
 
+## Dans Ouizz (24/12/2026, demande de Gabin : « intégrer les jeux de BlindBuzz dans les diaporamas » d'Ouizz)
+Une diapo « Jeu BlindBuzz » d'Ouizz (`../Ouizz`) affiche ce site dans un cadre ; aucun jeu n'est recopié là-bas. Tout est dans `src/integre/` :
+- `#/integre/choix` (éditeur d'Ouizz : `Choix.tsx`, 10 onglets), `#/integre/partie` (grand écran : `Partie.tsx`, écran d'attente puis le jeu), `#/integre/tel`
+  (téléphone : `Controller` avec le pseudo d'Ouizz, sans code à taper). Échanges par `postMessage` : `protocole.ts` = contrat, **copié dans `Ouizz/src/blindbuzz.ts`,
+  à changer des deux côtés ensemble**. `origineAcceptee` : seuls Ouizz en ligne et le PC de développement peuvent piloter le cadre.
+- `INTEGRE` (`etat.ts`, importé en premier dans `main.tsx`) = on est dans le cadre : clés `buzzik.integre.*` (la vraie soirée n'est jamais touchée), pas de QR code, de PIN,
+  de télécommande, de gages ni de classement de la soirée ; la fin n'a qu'un bouton « ▶ Continuer le quiz ». Salle `ouizz-xxxx` choisie par Ouizz.
+- **Un nouveau jeu** : l'ajouter à `JEUX_TEL` + `infosTel` (jeu à téléphones), sinon rien à faire pour un nouveau mini-jeu d'ApéroBuzz (pas de score : le gagnant est choisi à la main).
+- Tests : `src/integre/protocole.test.ts` et, avec les deux serveurs lancés, `node tests/blindbuzz-e2e.mjs --only=<jeu>` dans le dossier **Ouizz** (12 jeux) :
+  à relancer après un changement de `room.ts`, `engine.ts`, `Host.tsx`, `Player.tsx`, `PageJeu.tsx` ou `Apero.tsx`.
+
 ## Architecture
 Vite + React 19 + TS, routage par « # » (`components/common.tsx`). Temps réel = Supabase broadcast `buzzik:<PIN>`
 (projet Road2Fit, même clé publique que Ouizz, aucune table) ou BroadcastChannel en « mode test » (`?l=1`).

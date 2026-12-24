@@ -1,4 +1,5 @@
 import { TEAMS } from '../game/rules';
+import { INTEGRE } from '../integre/etat';
 import { DEFAULT_SETTINGS, isQuizz, isTime, MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
 
 const SCORINGS: { id: TypedScoring; label: string; help: (s: GameSettings) => string }[] = [
@@ -29,7 +30,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
   const quizz = isQuizz(s); // QuizzBuzz : toujours au buzzer, points selon le niveau
   return (
     <div className="col settings-form">
-      {!quizz && <div className="field"><span>Jeu</span>
+      {!quizz && !INTEGRE && <div className="field"><span>Jeu</span>
         <div className="seg">
           <button type="button" className={`seg-btn ${!time ? 'on' : ''}`} onClick={() => set({ target: 'titre' })}>🎵 BlindBuzz : trouver le titre</button>
           <button type="button" className={`seg-btn ${time ? 'on' : ''}`} onClick={() => set({ target: 'annee', mode: 'ecrit', listenTime: s.mode === 'ecrit' ? s.listenTime : MODE_LISTEN.ecrit })}>⏱️ TimeBuzz : trouver l'année</button>
@@ -108,7 +109,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
       <div className="col" style={{ gap: 8 }}>
         <label className="check"><input type="checkbox" checked={s.specials} onChange={(e) => set({ specials: e.target.checked })} /> ✨ Manches spéciales {time || quizz ? '(points doublés)' : '(points doublés, musique accélérée, extrait éclair, bonus artiste)'}</label>
         <label className="check"><input type="checkbox" checked={s.finalTriple} onChange={(e) => set({ finalTriple: e.target.checked })} /> 🔥 Dernière {quizz ? 'question' : 'musique'} : points ×3</label>
-        <label className="check"><input type="checkbox" checked={s.gages} onChange={(e) => set({ gages: e.target.checked })} /> 🎲 Un gage pour le dernier</label>
+        {!INTEGRE && <label className="check"><input type="checkbox" checked={s.gages} onChange={(e) => set({ gages: e.target.checked })} /> 🎲 Un gage pour le dernier</label>}
       </div>
     </div>
   );

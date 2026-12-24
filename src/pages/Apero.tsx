@@ -10,6 +10,7 @@ import { hasard, MOODS, typoPartout, type Joueur, type Reglages } from '../apero
 import type { Contenu } from '../apero/contenu';
 import { FAMILLES_APERO, JEUX_APERO, type Jeu } from '../apero/jeux';
 import { ecrireJoueurs, ecrireReglages, lireJoueurs, lireReglages, majeurOk, setMajeurOk, useEcranAllume } from '../apero/store';
+import { INTEGRE } from '../integre/etat';
 import { uid } from '../storage';
 
 // ApéroBuzz : #/apero = accueil des mini-jeux, #/apero/<jeu> = une partie. Tout se joue sur un seul écran ;
@@ -39,10 +40,11 @@ export default function AperoPage({ jeu }: { jeu?: string }) {
 }
 
 function Haut() {
+  if (INTEGRE) return null;
   return <div className="toolbar"><a className="logo" href="#/apero">Apéro<b>Buzz</b></a><AppSwitch page="apero" /><span className="spacer" /><SalleBar /></div>;
 }
 
-function Entree({ onOk }: { onOk: (sansAlcool: boolean) => void }) {
+export function Entree({ onOk }: { onOk: (sansAlcool: boolean) => void }) {
   return (
     <div className="app"><Haut />
       <div className="page narrow ap-entree">
@@ -101,19 +103,7 @@ function Accueil({ joueurs, aMain, setJoueurs, r, setR, manque }: { joueurs: Jou
             <button className={`btn ${nTel ? '' : 'btn-primary'}`} onClick={ouvrirSalle}>📱 {nTel ? `${nTel} téléphone${nTel > 1 ? 's' : ''} connecté${nTel > 1 ? 's' : ''}` : 'Connecter les téléphones'}</button>
             <span className="muted small">{nTel === 1 ? 'Il faut au moins deux téléphones pour les votes secrets.' : nTel ? 'Votes, mots secrets et buzz se font sur les téléphones.' : 'Facultatif : chacun vote et reçoit ses mots secrets sur son téléphone.'}</span>
           </div>
-          <div className="ap-reglages">
-            <div><h3>On joue pour</h3><div className="seg">
-              <button className={`seg-btn ${r.unite === 'gorgees' ? 'on' : ''}`} onClick={() => setR({ ...r, unite: 'gorgees' })}>🍺 Gorgées</button>
-              <button className={`seg-btn ${r.unite === 'points' ? 'on' : ''}`} onClick={() => setR({ ...r, unite: 'points' })}>🥤 Sans alcool</button></div></div>
-            <div><h3>Dosage</h3><div className="seg">{([[1, 'Tranquille'], [2, 'Normal'], [3, 'Costaud']] as const).map(([f, n]) => <button key={f} className={`seg-btn ${r.force === f ? 'on' : ''}`} onClick={() => setR({ ...r, force: f })}>{n}</button>)}</div></div>
-            <div><h3>Ambiance</h3><div className="chips">{MOODS.map((m) => {
-              const on = r.moods.includes(m.id);
-              return <button key={m.id} className={`chip-btn ${on ? 'on' : ''}`} aria-pressed={on} title={m.aide} onClick={() => {
-                const l = MOODS.map((q) => q.id).filter((id) => (id === m.id ? !on : r.moods.includes(id)));
-                if (l.length) setR({ ...r, moods: l });
-              }}>{m.emoji} {m.nom}</button>;
-            })}</div></div>
-          </div>
+          <ReglagesApero r={r} setR={setR} />
         </section>
         {manque && <p className="ap-manque">Pour jouer à « {manque.nom} », il faut au moins {manque.min} personnes.</p>}
         <div className="row ap-raccourcis">
@@ -144,7 +134,26 @@ function Accueil({ joueurs, aMain, setJoueurs, r, setR, manque }: { joueurs: Jou
   );
 }
 
-function Partie({ x, joueurs: tous, r, c }: { x: Jeu; joueurs: Joueur[]; r: Reglages; c: Contenu }) {
+export function ReglagesApero({ r, setR }: { r: Reglages; setR: (r: Reglages) => void }) {
+  return (
+    <div className="ap-reglages">
+      <div><h3>On joue pour</h3><div className="seg">
+        <button className={`seg-btn ${r.unite === 'gorgees' ? 'on' : ''}`} onClick={() => setR({ ...r, unite: 'gorgees' })}>🍺 Gorgées</button>
+        <button className={`seg-btn ${r.unite === 'points' ? 'on' : ''}`} onClick={() => setR({ ...r, unite: 'points' })}>🥤 Sans alcool</button></div></div>
+      <div><h3>Dosage</h3><div className="seg">{([[1, 'Tranquille'], [2, 'Normal'], [3, 'Costaud']] as const).map(([f, n]) => <button key={f} className={`seg-btn ${r.force === f ? 'on' : ''}`} onClick={() => setR({ ...r, force: f })}>{n}</button>)}</div></div>
+      <div><h3>Ambiance</h3><div className="chips">{MOODS.map((m) => {
+        const on = r.moods.includes(m.id);
+        return <button key={m.id} className={`chip-btn ${on ? 'on' : ''}`} aria-pressed={on} title={m.aide} onClick={() => {
+          const l = MOODS.map((q) => q.id).filter((id) => (id === m.id ? !on : r.moods.includes(id)));
+          if (l.length) setR({ ...r, moods: l });
+        }}>{m.emoji} {m.nom}</button>;
+      })}</div></div>
+    </div>
+  );
+}
+
+/** `terminer` : dans une diapo Ouizz, le bouton qui rend la main au quiz */
+export function Partie({ x, joueurs: tous, r, c, terminer }: { x: Jeu; joueurs: Joueur[]; r: Reglages; c: Contenu; terminer?: () => void }) {
   const [aide, setAide] = useState(false);
   // la liste ne bouge pas en cours de partie ; les nouveaux arrivés entrent quand on le décide
   const [p, setP] = useState({ joueurs: tous, n: 0 });
@@ -158,9 +167,9 @@ function Partie({ x, joueurs: tous, r, c }: { x: Jeu; joueurs: Joueur[]; r: Regl
   return (
     <div className="app ap-partie" data-jeu={x.id}>
       <header className="ap-entete">
-        <button className="btn btn-sm" onClick={() => go('/apero')}>← Les jeux</button>
+        {terminer ? <button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button> : <button className="btn btn-sm" onClick={() => go('/apero')}>← Les jeux</button>}
         <b>{x.emoji} {x.nom}</b>
-        <button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button>
+        {terminer ? <button className="btn btn-sm btn-primary" onClick={terminer}>Terminer le jeu ▶</button> : <button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button>}
       </header>
       {statut === 'ailleurs' && <p className="ap-bandeau">📱 La salle est ouverte dans un autre onglet : ici, on joue sans les téléphones.</p>}
       {nouveaux.length > 0 && <p className="ap-bandeau">{nouveaux.map((j) => `${j.emoji} ${j.name}`).join(', ')} : dans la prochaine partie. <button className="btn btn-sm" onClick={() => setP({ joueurs: tous, n: p.n + 1 })}>Recommencer avec tout le monde</button></p>}

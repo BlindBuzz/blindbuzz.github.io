@@ -971,3 +971,14 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .tel-pop-verdict { font-size: 1.2em; font-weight: 700; } .tel-pop-verdict.non { color: var(--bad); } .tel-pop-verdict.presque { color: var(--gold); } .tel-pop-verdict.attente { color: var(--muted); }
 @media (max-width: 800px) { .jx-pop { grid-template-columns: 1fr; height: auto; } .jx-pop-scene { height: 46dvh; flex: none; } }
 .jx-config .jx-pop-themes .chips { gap: 6px; } .jx-config .jx-pop-themes .chip-btn { padding: 5px 10px; font-size: .84em; }
+
+/* ---------- dans un cadre d'Ouizz (src/integre) ---------- */
+.in-choix .toolbar { padding: 8px 12px; } .in-choix .page { padding-top: 14px; padding-bottom: 0; } .in-aide { margin: 0; text-align: center; }
+.in-options { display: flex; flex-wrap: wrap; gap: 14px 28px; } .in-options h3 { margin: 0 0 6px; }
+.in-choix details > summary { cursor: pointer; font-weight: 700; } .in-choix details[open] > summary { margin-bottom: 12px; }
+.in-barre { z-index: 6; } .in-choix .ap-jeu-c.on { outline: 3px solid var(--accent); background: var(--card2); }
+.in-attente { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center; }
+.in-emoji { font-size: 5em; line-height: 1; } .in-attente h1 { margin: 0; font-size: 2.8em; text-wrap: balance; } .in-details { margin: 0; font-size: 1.25em; color: var(--gold); }
+.in-regles { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 1.25em; max-width: 860px; text-wrap: balance; } .in-joueurs { justify-content: center; font-size: 1.15em; }
+.lobby.sans-qr { grid-template-columns: 1fr; }
+.integre-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 999; max-width: 90vw; padding: 14px 22px; border-radius: 16px; background: #2b1650; color: #fff; border: 2px solid var(--gold); font-weight: 700; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.5); }

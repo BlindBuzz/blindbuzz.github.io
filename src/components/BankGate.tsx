@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { applyStats, freshLinks, getCode, loadBank, setCode, type BankState } from '../bank';
 import { pullPlayed, pullStats } from '../cloud';
+import { INTEGRE } from '../integre/etat';
 
 /** Pages de l'animateur : on attend la banque ; sur le site en ligne, elle demande le code BlindBuzz la première fois. */
 export function BankGate({ children }: { children: ReactNode }) {
@@ -41,7 +42,7 @@ export function BankGate({ children }: { children: ReactNode }) {
         <button className="btn btn-primary btn-big" disabled={!code.trim() || busy}>{busy ? 'Vérification…' : 'Déverrouiller'}</button>
         {state.locked === 'error' && getCode() && <button type="button" className="btn" onClick={() => { setState(null); void loadBank(true).then(setState); }}>Réessayer</button>}
       </form>
-      <a className="small muted center" href="#/">← Je suis un joueur</a>
+      {!INTEGRE && <a className="small muted center" href="#/">← Je suis un joueur</a>}
     </Center>
   );
 }

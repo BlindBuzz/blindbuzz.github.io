@@ -9,6 +9,9 @@ import { AppSwitch } from '../components/AppSwitch';
 import { Confetti, go, Modal, QR, usePhoneBaseUrl } from '../components/common';
 import { cssVars } from '../components/fx';
 import { SalleAilleurs, SalleBar } from '../components/Salle';
+import { INTEGRE } from '../integre/etat';
+import { envoyer } from '../integre/pont';
+import { lignesDeJeu } from '../integre/protocole';
 import { room, useRoom } from '../room';
 import { addGame } from '../soiree';
 import { uid } from '../storage';
@@ -24,10 +27,10 @@ import { MIME } from './Mime';
 import { POP } from './Pop';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const JEUX = Object.fromEntries([AVANT, BLUFF, DRAW, MIME, GEO, POP].map((j) => [j.id, j])) as unknown as Record<string, JeuDef<any>>;
+export const JEUX = Object.fromEntries([AVANT, BLUFF, DRAW, MIME, GEO, POP].map((j) => [j.id, j])) as unknown as Record<string, JeuDef<any>>;
 
 const CLE = 'buzzik.jeu.partie';
-interface Lance { jeu: string; n: string; at: number; joueurs: Joueur[]; o: unknown; r?: Resultat }
+export interface Lance { jeu: string; n: string; at: number; joueurs: Joueur[]; o: unknown; r?: Resultat }
 const DUREE = 8 * 3600e3;
 
 export default function PageJeu({ jeu, local }: { jeu: string; local: boolean }) {
@@ -97,7 +100,7 @@ function Reglages({ x, c, o, setO, local, lancer, presents, reprendre }: { x: De
   );
 }
 
-function Table({ x, l, b, garder, quitter, rejouer, assez }: { x: Def; l: Lance; b: Bank; garder: (l: Lance) => void; quitter: () => void; rejouer: () => void; assez: boolean }) {
+export function Table({ x, l, b, garder, quitter, rejouer, assez }: { x: Def; l: Lance; b: Bank; garder: (l: Lance) => void; quitter: () => void; rejouer: () => void; assez: boolean }) {
   const v = useRoom();
   const [aide, setAide] = useState(false);
   useEcranAllume();
@@ -109,24 +112,28 @@ function Table({ x, l, b, garder, quitter, rejouer, assez }: { x: Def; l: Lance;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cle, l.r]);
   const joueurs = l.joueurs;
-  const fin = (r: Resultat) => { if (l.r) return; addGame(r.soiree); garder({ ...l, r }); };
+  const fin = (r: Resultat) => {
+    if (l.r) return;
+    if (INTEGRE) envoyer({ t: 'fin', cle: l.n, lignes: lignesDeJeu(joueurs, r) }); else addGame(r.soiree);
+    garder({ ...l, r });
+  };
   return (
     <div className="app ap-partie jx-partie" data-jeu={x.id}>
       <header className="ap-entete">
-        <button className="btn btn-sm" onClick={quitter}>← Quitter</button>
+        {INTEGRE ? <span /> : <button className="btn btn-sm" onClick={quitter}>← Quitter</button>}
         <b>{x.emoji} {x.nom}</b>
-        <span className="row"><small className="muted">PIN {v.pin}</small><button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button></span>
+        <span className="row">{!INTEGRE && <small className="muted">PIN {v.pin}</small>}<button className="btn btn-sm" onClick={() => setAide(true)}>Règles</button></span>
       </header>
       {!x.rejoint && !l.r && nouveaux.length > 0 && <p className="ap-bandeau">{nouveaux.map((j) => `${j.emoji} ${j.name}`).join(', ')} : dans la prochaine partie.</p>}
-      {v.statut === 'off' && <p className="ap-bandeau">📱 La salle est fermée. <button className="btn btn-sm" onClick={() => room.ouvrir({ local: v.local })}>Ouvrir la salle</button></p>}
-      <main className="ap-scene jx-scene">{l.r ? <Fin r={l.r} joueurs={joueurs} rejouer={assez ? rejouer : undefined} quitter={quitter} /> : <x.Partie n={l.n} joueurs={joueurs} o={l.o as object} c={b.jeux!} tracks={b.tracks} fin={fin} />}</main>
+      {v.statut === 'off' && !INTEGRE && <p className="ap-bandeau">📱 La salle est fermée. <button className="btn btn-sm" onClick={() => room.ouvrir({ local: v.local })}>Ouvrir la salle</button></p>}
+      <main className="ap-scene jx-scene">{l.r ? <Fin n={l.n} r={l.r} joueurs={joueurs} rejouer={assez ? rejouer : undefined} quitter={quitter} /> : <x.Partie n={l.n} joueurs={joueurs} o={l.o as object} c={b.jeux!} tracks={b.tracks} fin={fin} />}</main>
       {v.statut === 'ailleurs' && <SalleAilleurs />}
       {aide && <Modal onClose={() => setAide(false)}><h2>{x.emoji} {x.nom}</h2><ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul><button className="btn btn-primary" onClick={() => setAide(false)}>Compris</button></Modal>}
     </div>
   );
 }
 
-function Fin({ r, joueurs, rejouer, quitter }: { r: Resultat; joueurs: Joueur[]; rejouer?: () => void; quitter: () => void }) {
+function Fin({ n, r, joueurs, rejouer, quitter }: { n: string; r: Resultat; joueurs: Joueur[]; rejouer?: () => void; quitter: () => void }) {
   const rang = useMemo(() => places(Object.fromEntries(r.lignes.map((l) => [l.cle, l.score]))), [r]);
   const [a, b, c] = r.lignes as (LigneFin | undefined)[];
   useQuestion('fin', { k: 'info', titre: a ? `🏆 ${r.lignes.filter((l) => rang[l.cle] === 1).map((l) => l.nom).join(' et ')}` : 'Fin de la partie', joueurs: joueurs.map((j) => j.id), prive: Object.fromEntries(Object.entries(r.mots).map(([id, texte]) => [id, { titre: 'Ton résultat', texte }])), suite: rejouer && 'Rejouer' }, rejouer);
@@ -143,11 +150,11 @@ function Fin({ r, joueurs, rejouer, quitter }: { r: Resultat; joueurs: Joueur[];
         </div>))}</div>
       {r.lignes.length > 3 && <div className="jx-rangs">{r.lignes.slice(3).map((p) => <span key={p.cle}>{rang[p.cle]}. {p.emoji} {p.nom} <b>{p.texte ?? p.score}</b></span>)}</div>}
       <Confetti after={1200} />
-      <div className="ap-actions">
+      {INTEGRE ? <div className="ap-actions"><button className="btn btn-primary btn-big" onClick={() => envoyer({ t: 'suite', cle: n })}>▶ Continuer le quiz</button></div> : <div className="ap-actions">
         {rejouer && <button className="btn btn-primary btn-big" onClick={rejouer}>↻ Rejouer</button>}
         <button className="btn btn-big" onClick={quitter}>Changer les réglages</button>
         <button className="btn btn-big" onClick={() => go('/host')}>Un autre jeu</button>
-      </div>
+      </div>}
     </>
   );
 }

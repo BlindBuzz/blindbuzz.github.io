@@ -6,13 +6,14 @@ import { SpecialBadge, SpecialBanner } from '../components/Special';
 import { TeamBars } from '../components/Teams';
 import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
 import { SalleTel, type PriveRecu, type Redemande } from '../components/SalleTel';
+import { INTEGRE } from '../integre/etat';
 import type { Avis } from '../jeux/PopTel';
 import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, QuestionLue, VerdictTournoi } from '../components/Epreuves';
 import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
 
-interface Me { pid: string; name: string; emoji: string }
+export interface Me { pid: string; name: string; emoji: string }
 const meKey = (pin: string) => `buzzik.me.${pin}`;
 const lastName = () => localStorage.getItem('buzzik.name') || '';
 const lastEmoji = () => localStorage.getItem('buzzik.emoji') || EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
@@ -122,7 +123,7 @@ function NameForm({ pin, onDone }: { pin: string; onDone: (m: Me) => void }) {
 
 interface Attempt { gid: number; text: string; v?: Verdict; pts?: number }
 
-function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin: string; local: boolean; me: Me; onMe: (m: Me) => void; onKicked: () => void; onFini: () => void; onQuitter: () => void }) {
+export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin: string; local: boolean; me: Me; onMe: (m: Me) => void; onKicked: () => void; onFini: () => void; onQuitter: () => void }) {
   const [pub, setPub] = useState<PubState | null>(null);
   // entre deux parties, et pendant ApéroBuzz : l'état de la salle remplace celui de la partie
   const [salle, setSalle] = useState<PubRoom | null>(null);
@@ -132,7 +133,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
   const enPartie = useRef(false);
   // même prénom qu'une personne absente : on demande « C'est toi ? » avant de reprendre sa place
   const [retour, setRetour] = useState<{ as: string; emoji?: string } | null>(null);
-  const neuf = useRef(false);
+  const neuf = useRef(INTEGRE); // dans une diapo Ouizz, c'est Ouizz qui sait qui est qui
   const parti = useRef(false);
   const vuEcran = useRef(Date.now());
   const [absent, setAbsent] = useState(false);
@@ -182,7 +183,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
     // téléphone déverrouillé : « je suis de retour », sans attendre
     const visible = () => { if (!document.hidden) { dernier = Date.now(); vuEcran.current = Math.max(vuEcran.current, Date.now() - 35_000); hello(); } };
     document.addEventListener('visibilitychange', visible);
-    if (!local) noterSalle(pin);
+    if (!local && !INTEGRE) noterSalle(pin);
     return () => { clearInterval(battement); document.removeEventListener('visibilitychange', visible); t.close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin, local]);
@@ -261,8 +262,9 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
       <div className="app phone"><div className="phone-join col center">
         <div className="big-emoji spin-slow">{me.emoji}</div>
         <h2>{net === 'online' ? 'En attente du grand écran…' : 'Connexion…'}</h2>
+        {INTEGRE ? <p className="muted small">Le jeu arrive, regarde le grand écran.</p> : <>
         <p className="muted small">Salle {pin} · garde cette page ouverte, elle se réveille dès que le site est ouvert sur l'écran.</p>
-        <button className="btn btn-ghost small" onClick={quitter}>Quitter la salle</button>
+        <button className="btn btn-ghost small" onClick={quitter}>Quitter la salle</button></>}
       </div></div>
     );
   }
@@ -378,7 +380,7 @@ function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }: { pin
             <div className="big-emoji fx-good">{['🏆', '🥈', '🥉'][mine.rank - 1] ?? '🎉'}</div>
             <h2>{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup> sur {pub.players.length}</h2>
             {pub.tournoi && <p className="qz-role">{mine.rank === 1 ? '🏆 Tu gagnes le tournoi !' : placeTournoi(pub, me.pid, true)}</p>}
-            <p>{pub.tournoi ? 'Garde' : `${mine.score} points · garde`} ton téléphone, le prochain jeu arrive !</p>
+            <p>{pub.tournoi ? 'Garde' : `${mine.score} points · garde`} ton téléphone, {INTEGRE ? 'le quiz continue' : 'le prochain jeu arrive'} !</p>
             {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
             {pub.gage?.pids.includes(me.pid) && (
               <div className="my-gage" style={{ animationDelay: '3s' }}>

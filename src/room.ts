@@ -3,11 +3,12 @@
 // puis s'en détache ; ApéroBuzz et les jeux de src/jeux y posent des questions avec `poser()`. Les téléphones restent sur la même adresse #/j/<PIN>.
 import { useSyncExternalStore } from 'react';
 import { normalize } from './bank';
+import { cleGardee, INTEGRE } from './integre/etat';
 import { lirePoint } from './jeux/carte';
 import type { FluxTel, Msg, PriveTel, PubQ, PubRoom, QuestionTel, Verdict } from './net/protocol';
 import { openTransport, type NetStatus, type Transport } from './net/transport';
 
-const KEY = 'buzzik.room';
+const KEY = cleGardee('buzzik.room');
 /** une soirée sans activité depuis 12 h est finie (comme le classement de la soirée) */
 export const ROOM_GAP_MS = 12 * 3600_000;
 /** hors partie, les téléphones se signalent toutes les 20 s (économie de messages) : absent après 50 s */
@@ -30,18 +31,20 @@ const ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
 const nouveauPin = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
 
 /** Salle de test (onglets du même navigateur) : gardée seulement dans cet onglet, pour ne pas gêner la prochaine vraie soirée */
-const magasin = (local: boolean) => (local ? sessionStorage : localStorage);
+const magasin = (local: boolean) => (local || INTEGRE ? sessionStorage : localStorage);
+/** code à 6 chiffres, ou salle d'une diapo Ouizz (personne ne tape son code) */
+const CODE = /^(\d{6}|ouizz-[a-z0-9]{6,20})$/;
 function lire(local?: boolean): RoomS | null {
   for (const l of local === undefined ? [true, false] : [local]) {
     try {
       const d = JSON.parse(magasin(l).getItem(KEY) || 'null') as RoomS | null;
-      if (d && /^\d{6}$/.test(d.pin) && Array.isArray(d.players) && Date.now() - d.at < ROOM_GAP_MS) return d;
+      if (d && CODE.test(d.pin) && Array.isArray(d.players) && Date.now() - d.at < ROOM_GAP_MS) return d;
     } catch { /* illisible */ }
   }
   return null;
 }
 /** Un seul onglet tient la salle. Les salles de test ne gênent pas la vraie. */
-const verrou = (s: RoomS) => (s.local ? `${KEY}:${s.pin}` : KEY);
+const verrou = (s: RoomS) => (s.local || INTEGRE ? `${KEY}:${s.pin}` : KEY);
 
 export class Room {
   private s: RoomS | null = null;
@@ -112,14 +115,15 @@ export class Room {
   }
 
   /** Clic « Ouvrir la salle » : garde la salle de la soirée si elle convient, sinon en crée une. */
-  ouvrir(opts: { local?: boolean; pin?: string } = {}): RoomView {
+  ouvrir(opts: { local?: boolean; pin?: string; /** ce code-là et pas un autre (diapo Ouizz) */ impose?: boolean } = {}): RoomView {
     const local = !!opts.local;
-    if (this.statut === 'active' && this.s?.local === local) return this.vue;
+    const convient = (s: RoomS | null) => (s && (!opts.impose || s.pin === opts.pin) ? s : null);
+    if (this.statut === 'active' && this.s?.local === local && convient(this.s)) return this.vue;
     // passage du mode test à la vraie salle (ou l'inverse) : l'autre reste gardée, sans prévenir personne
     if (this.statut === 'active') this.pause();
     if (!local) try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
     // `pin` ne sert que s'il n'y a pas de salle : une partie sauvegardée avant garde alors son code
-    const s: RoomS = lire(local) ?? { pin: opts.pin ?? nouveauPin(), local, players: [], at: Date.now(), remoteKey: alea(ALPHA, 16) };
+    const s: RoomS = convient(lire(local)) ?? { pin: opts.pin ?? nouveauPin(), local, players: [], at: Date.now(), remoteKey: alea(ALPHA, 16) };
     this.attente?.abort();
     this.attente = null;
     this.activer(s);

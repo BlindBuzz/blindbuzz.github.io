@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Msg, OptionTel, PriveTel, PubQ, PubRoom } from '../net/protocol';
 import type { NetStatus } from '../net/transport';
+import { INTEGRE } from '../integre/etat';
 import { appuiSuite } from '../room';
 import { DessinTel } from '../jeux/DessinTel';
 import { CarteTel } from '../jeux/Monde';
@@ -29,8 +30,8 @@ export function SalleTel({ salle, me, prive, redemande, avis, net, send, onQuitt
           <div className="col center">
             <div className="big-emoji">🌙</div>
             <h2>Le grand écran ne répond plus</h2>
-            <p className="muted">Si la soirée continue, garde cette page ouverte : elle se réveille toute seule.</p>
-            <button className="btn" onClick={onQuitter}>Entrer un autre code</button>
+            <p className="muted">Garde cette page ouverte : elle se réveille toute seule.</p>
+            {!INTEGRE && <button className="btn" onClick={onQuitter}>Entrer un autre code</button>}
           </div>
         ) : q?.k === 'pop' && q.pop && dedans ? <PopTel q={q} me={me.pid} avis={avis} meneur={salle.meneur === me.pid} send={send} />
           : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
@@ -39,8 +40,8 @@ export function SalleTel({ salle, me, prive, redemande, avis, net, send, onQuitt
               <div className="big-emoji pop">{jeu ? jeu.emoji : me.emoji}</div>
               <h2>{q ? 'La partie a déjà commencé' : jeu ? jeu.nom : 'Tu es dans la salle !'}</h2>
               <p className="muted">{q ? 'Tu entres dans la prochaine.' : jeu ? 'Tout se passe sur le grand écran.' : `${n} joueur${n > 1 ? 's' : ''} · le prochain jeu arrive tout seul ici.`}</p>
-              <p className="muted small">Garde cette page ouverte : ton téléphone reste connecté toute la soirée.</p>
-              <button className="btn btn-ghost small" onClick={onQuitter}>Quitter la salle</button>
+              {!INTEGRE && <><p className="muted small">Garde cette page ouverte : ton téléphone reste connecté toute la soirée.</p>
+              <button className="btn btn-ghost small" onClick={onQuitter}>Quitter la salle</button></>}
             </div>
           )}
       </main>
