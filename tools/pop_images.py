@@ -282,7 +282,7 @@ def fandom(wiki, titres):
     """{titre: url} : image principale de chaque page"""
     out = {}
     for i in range(0, len(titres), 40):
-        d = fc.json_url(f"https://{wiki}.fandom.com/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "redirects": 1, "prop": "pageimages", "pithumbsize": 800, "pilimit": 50, "titles": "|".join(titres[i:i + 40])}))
+        d = fc.json_url(f"https://{wiki}.fandom.com/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "redirects": 1, "prop": "pageimages", "pithumbsize": 960, "pilimit": 50, "titles": "|".join(titres[i:i + 40])}))
         q = (d or {}).get("query") or {}
         ren = {x["from"]: x["to"] for x in q.get("normalized", []) + q.get("redirects", [])}
         im = {p["title"]: (p.get("thumbnail") or {}).get("source") for p in q.get("pages", {}).values()}
@@ -331,7 +331,7 @@ def wiki_en(titres):
 def wiki_fr(titres, langue="fr"):
     out = {}
     for i in range(0, len(titres), 40):
-        d = fc.json_url(f"https://{langue}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"pilicense": "any", "action": "query", "format": "json", "redirects": 1, "prop": "pageimages|description", "piprop": "thumbnail", "pithumbsize": 900, "pilimit": 50, "titles": "|".join(titres[i:i + 40])}))
+        d = fc.json_url(f"https://{langue}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"pilicense": "any", "action": "query", "format": "json", "redirects": 1, "prop": "pageimages|description", "piprop": "thumbnail", "pithumbsize": 960, "pilimit": 50, "titles": "|".join(titres[i:i + 40])}))
         q = (d or {}).get("query") or {}
         ren = {x["from"]: x["to"] for x in q.get("normalized", []) + q.get("redirects", [])}
         pg = {p["title"]: p for p in q.get("pages", {}).values()}

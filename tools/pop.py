@@ -240,6 +240,8 @@ def construire(pb):
             pb.append(f'pop : monument « {titre} » absent de la banque')
             continue
         l.append({'t': 'monument', 'n': int(n), 'r': r, 'a': unique(a.split(';'), r), 'f': [f], 'k': 'monument/' + cle(r)})
+    for e in l:  # une seule image par œuvre (demande de Gabin, 24/12/2026)
+        e['f'] = e['f'][:1]
     # images
     travaux = [(f, coupes.get(f'{f.parent.name}/{f.stem}')) for e in l for f in e['f']]
     with ThreadPoolExecutor(8) as p:

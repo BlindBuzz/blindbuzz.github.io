@@ -155,6 +155,12 @@ règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/
   1. `py -3 tools/pop_images.py ecrans|jeux|wiki|persos|logos` cherche les images (Cinemeta, Steam, Wikipédia, AniList, TVmaze…) -> `img/` + `trouve-*.json`. **Une seule étape « wiki / persos » à la fois** : Wikipédia bloque sinon (429).
      `ecrans-tt.txt` = identifiant IMDb donné à la main, `pages.txt` = page Wikipédia ou numéro Steam. `node tools/pop_logos.mjs` (PowerShell) = logos et silhouettes de pays.
   2. **Relire à l'œil** (planches) : `refus.txt` (image fausse, ou qui écrit la réponse), `recadrer.txt` (clé gauche haut droite bas), `titres.txt` (clé|réponse|alias|niveau ; « -nom » retire un alias).
+     **Une seule image par œuvre** (demande de Gabin, 24/12/2026 ; appliqué par `tools/pop.py`).
+     Images manquantes ou refusées : `py -3 tools/pop_candidats.py chercher [--vite] [thème | thème/clé]` (bandes-annonces YouTube, App Store, autres Wikipédia, Commons ; sources à la main dans
+     `cand-src.txt`, ex. `perso/kaa|yt:<id>`) -> `planches` -> écrire `choix.txt` (`thème/clé nn [gauche haut droite bas]`) -> `prendre`. Un dossier déjà rempli dans `cand/` n'est pas recherché de nouveau.
+     Logos qui écrivent leur nom : `py -3 tools/pop_masques.py` (lettres cachées par « ? », rectangles dans `masques.txt`), toujours APRÈS `prendre`.
+     Adresse d'image trouvée ailleurs : `cand-urls.txt` (`thème/clé|adresse`).
+     Wikimedia n'accepte que certaines tailles d'image (500, 960 px… ; 640 ou 800 = erreur 400) et bloque vite les recherches : une requête toutes les 3 s.
   3. `py -3 tools/jeux.py` (appelle `tools/pop.py`) -> `py -3 tools/upload_bank.py`. `py -3 tools/pop.py --check` = essai sans rien écrire. build_bank ne touche pas aux `pop-*`.
   Questions écrites à la main : `textes.txt` (rébus, devinettes, citations, proverbes), `prefectures.txt`. Originales : ne jamais recopier la base de Popsauce ni d'un autre quiz.
 - **Liens des images** : l'ouverture de la banque ne signe que les fichiers des musiques ; ceux de PopBuzz sont demandés une question à l'avance (`demanderImages` dans `bank.ts`, action `images` de la fonction).
