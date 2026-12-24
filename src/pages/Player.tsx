@@ -152,6 +152,7 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
     const t = openTransport(pin, local);
     tr.current = t;
     const moi = () => ({ pid: meRef.current.pid, name: meRef.current.name, emoji: meRef.current.emoji, ...(neuf.current ? { neuf: true } : {}) });
+    let dernier = 0; // dernier signe de vie envoyé
     const hello = () => { if (!parti.current) t.send({ t: 'hello', ...moi() }); };
     t.onStatus((s) => { setNet(s); if (s === 'online') hello(); });
     t.onMessage((m: Msg) => {
@@ -162,7 +163,12 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
         if (!enPartie.current) { enPartie.current = true; setSalle(null); window.setTimeout(ping, Math.random() * 800); }
         return;
       }
-      if (m.t === 'room') { enPartie.current = false; setPub(null); setSalle(m.s); return; }
+      if (m.t === 'room') {
+        enPartie.current = false; setPub(null); setSalle(m.s);
+        // diapo Ouizz : ce téléphone a pu s'ouvrir avant le grand écran, qui n'a alors pas entendu son « bonjour »
+        if (INTEGRE && !m.s.players.some((p) => p.pid === meRef.current.pid) && Date.now() - dernier > 700) { dernier = Date.now(); window.setTimeout(hello, local ? 0 : Math.random() * 400); }
+        return;
+      }
       if (m.t === 'closed') { onFini(); return; }
       if (!('to' in m) || m.to !== meRef.current.pid) return;
       if (m.t === 'answer') setAnswer({ card: m.card, round: roundRef.current, n: m.n });
@@ -177,7 +183,6 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
       if (m.t === 'rejoin' && !neuf.current) setRetour((r) => (r?.as === m.as ? r : { as: m.as, emoji: m.emoji }));
       if (m.t === 'kick') onKicked();
     });
-    let dernier = Date.now();
     const ping = () => { dernier = Date.now(); if (!parti.current) t.send({ t: 'ping', ...moi() }); };
     const battement = window.setInterval(() => { if (Date.now() - vuEcran.current > 45_000) setAbsent(true); if (Date.now() - dernier >= (enPartie.current ? 3900 : 19_500)) ping(); }, 1000);
     // téléphone déverrouillé : « je suis de retour », sans attendre

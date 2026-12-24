@@ -130,7 +130,10 @@ function Apero({ cle, config, infos, b, joueurs }: Props<Extract<ConfigIntegree,
 }
 
 // ---------- avant de jouer : les règles, pendant que les téléphones arrivent ----------
-const DEPART_S = 12;
+/** Tout le monde est là : la partie se lance presque tout de suite (demande de Gabin, 24/12/2026) */
+const DEPART_S = 3;
+/** Un téléphone n'arrive pas : on ne bloque pas les autres plus longtemps */
+const PATIENCE_MS = 20_000;
 function Attente({ infos, joueurs, lancer }: { infos: Infos; joueurs: JoueurIntegre[]; lancer: (presents: Joueur[]) => void }) {
   const v = useRoom();
   const la = v.players.filter((p) => p.on);
@@ -140,7 +143,13 @@ function Attente({ infos, joueurs, lancer }: { infos: Infos; joueurs: JoueurInte
   const complets = assez && attendus.every((j) => la.some((p) => p.pid === j.pid));
   const [stop, setStop] = useState(false);
   const [reste, setReste] = useState(DEPART_S);
-  const auto = complets && !stop;
+  const [assezAttendu, setAssezAttendu] = useState(false);
+  useEffect(() => {
+    if (!assez) { setAssezAttendu(false); return; }
+    const t = window.setTimeout(() => setAssezAttendu(true), PATIENCE_MS);
+    return () => clearTimeout(t);
+  }, [assez]);
+  const auto = (complets || (assez && assezAttendu)) && !stop;
   useEffect(() => {
     if (!auto) { setReste(DEPART_S); return; }
     const t = window.setInterval(() => setReste((n) => n - 1), 1000);

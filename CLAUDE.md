@@ -184,6 +184,7 @@ Une diapo « Jeu BlindBuzz » d'Ouizz (`../Ouizz`) affiche ce site dans un cadre
   à changer des deux côtés ensemble**. `origineAcceptee` : seuls Ouizz en ligne et le PC de développement peuvent piloter le cadre.
 - `INTEGRE` (`etat.ts`, importé en premier dans `main.tsx`) = on est dans le cadre : clés `buzzik.integre.*` (la vraie soirée n'est jamais touchée), pas de QR code, de PIN,
   de télécommande, de gages ni de classement de la soirée ; la fin n'a qu'un bouton « ▶ Continuer le quiz ». Salle `ouizz-xxxx` choisie par Ouizz.
+- La partie se lance seule 3 s après l'arrivée de tout le monde (`DEPART_S`), ou 20 s après avoir assez de joueurs si un téléphone manque. Un téléphone ouvert avant le grand écran se représente dès qu'il voit une salle sans lui (`Player.tsx`).
 - **Un nouveau jeu** : l'ajouter à `JEUX_TEL` + `infosTel` (jeu à téléphones), sinon rien à faire pour un nouveau mini-jeu d'ApéroBuzz (pas de score : le gagnant est choisi à la main).
 - Tests : `src/integre/protocole.test.ts` et, avec les deux serveurs lancés, `node tests/blindbuzz-e2e.mjs --only=<jeu>` dans le dossier **Ouizz** (12 jeux) :
   à relancer après un changement de `room.ts`, `engine.ts`, `Host.tsx`, `Player.tsx`, `PageJeu.tsx` ou `Apero.tsx`.
