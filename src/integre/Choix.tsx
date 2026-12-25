@@ -6,6 +6,7 @@ import { filtersFor, settingsFor } from '../appMode';
 import { CATEGORY_LIST, DIFFICULTIES, loadBank, useBank } from '../bank';
 import { JEUX as ONGLETS, type Id } from '../components/AppSwitch';
 import { BankGate } from '../components/BankGate';
+import { AnneeCarte } from '../components/AnneeCarte';
 import { ChoixEpreuves } from '../components/Epreuves';
 import { QuizzThemes } from '../components/QuizzThemes';
 import { SettingsForm } from '../components/SettingsForm';
@@ -15,7 +16,7 @@ import { JEUX } from '../jeux/PageJeu';
 import { Entree, ReglagesApero } from '../pages/Apero';
 import { garderChoix, garderReglagesQuizz, lireReglagesQuizz, nomPartie, quizzDe } from '../quizz';
 import { importTests, lastSettings, listTests } from '../storage';
-import { familiesFor } from '../themes';
+import { familiesFor, type Theme } from '../themes';
 import { isTime, MODE_LISTEN, type Difficulty, type Filters, type GameSettings } from '../types';
 import { infosDe, resumeDe } from './infos';
 import { envoyer } from './pont';
@@ -88,8 +89,11 @@ function Musiques({ jeu, config }: { jeu: 'blind' | 'time'; config: C<'blind' | 
   };
   const miens = tests.filter((t) => isTime(t.settings) === (jeu === 'time') && t.trackIds.length);
 
+  // le blind test de l'année : un clic et il est dans la diapo (tous les niveaux, le nombre de musiques affiché)
+  const annee = (t: Theme) => valider({ jeu, nom: t.name, nombre: Math.min(nombre, tracks.filter((x) => matches(x, t.filters)).length), filtres: t.filters, reglages: reglagesJeu(jeu, reglages) });
   return (
     <>
+      {jeu === 'blind' && <AnneeCarte tracks={tracks} onChoisir={annee} dansOuizz={`un clic et ${nombre} chansons vont dans la diapo`} />}
       <div className="card glass in-options">
         <div><h3>Musiques</h3><div className="seg">{NOMBRES.map((x) => <button key={x} className={`seg-btn ${nombre === x ? 'on' : ''}`} aria-pressed={nombre === x} onClick={() => setNombre(x)}>{x}</button>)}</div></div>
         <div><h3>Niveaux</h3><div className="chips">{([1, 2, 3] as Difficulty[]).map((d) => {

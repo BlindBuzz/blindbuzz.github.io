@@ -61,8 +61,8 @@ function family(id: string, name: string, emoji: string, palette: [string, strin
 }
 
 /** Une année à part (demande de Gabin, 25/12/2026), dès 20 musiques. Pour l'année suivante : changer `ANNEE`. */
-const ANNEE = 2026;
-const YEAR_FAMILY: ThemeFamily = family('annee', `Musiques de ${ANNEE}`, '🆕', [['#f06595', '#5f3dc4'], ['#22b8cf', '#1864ab']], [
+export const ANNEE = 2026;
+export const YEAR_FAMILY: ThemeFamily = family('annee', `Musiques de ${ANNEE}`, '🆕', [['#f06595', '#5f3dc4'], ['#22b8cf', '#1864ab']], [
   ['annee-chansons', `Chansons de ${ANNEE}`, '🎤', F({ categories: ['chanson'], yearFrom: ANNEE, yearTo: ANNEE })],
   ['annee-tout', `Tout ${ANNEE}`, '🆕', F({ categories: ALL, yearFrom: ANNEE, yearTo: ANNEE })],
 ]);

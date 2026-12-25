@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { filtersFor, settingsFor, useApp } from '../appMode';
 import { CATEGORIES, CATEGORY_LIST, useBank } from '../bank';
+import { AnneeCarte } from '../components/AnneeCarte';
 import { familiesFor } from '../themes';
 import { AppSwitch } from '../components/AppSwitch';
 import { SalleBar } from '../components/Salle';
@@ -154,6 +155,7 @@ function QuickStart({ tracks }: { tracks: Track[] }) {
 
   return (
     <>
+      {!time && <AnneeCarte tracks={tracks} onChoisir={(t) => launch(t.name, t.filters, count)} />}
       <div className="card express glass">
         <button className="btn btn-primary btn-huge express-go" disabled={!tracks.length} onClick={express}>
           ⚡ Partie express <small>{time ? `${count} musiques : trouve l'année !` : `${count} musiques, on y va !`}</small>

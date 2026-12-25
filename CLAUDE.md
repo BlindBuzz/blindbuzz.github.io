@@ -97,6 +97,7 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
   Un thème n'apparaît que s'il a ≥ 50 musiques (`MIN_THEME_TRACKS`) : les petits (K-pop, reggae, pubs…) se montreront seuls quand la banque grandira.
 - **Musiques de 2026** (25/12/2026, demande de Gabin : « que des musiques de 2026 », au moins 20) : famille à part `YEAR_FAMILY` (`ANNEE` à changer l'année suivante), cartes dès 20 musiques (`Theme.min`), absente de TimeBuzz.
   Seulement les vraies sorties de l'année (dates vérifiées sur Deezer / iTunes) : une vidéo « Hits 2026 » contient aussi des titres de 2025, gardés dans la banque avec leur vraie année.
+  Gros bouton « Blind test 2026 » tout en haut de l'accueil BlindBuzz et de l'écran de choix d'Ouizz (`components/AnneeCarte.tsx`, là-bas un clic = directement dans la diapo).
 - Filtre `Filters.tags` = sous-genre EXACT (pas un mot du titre) ; `genre()` reprend les regroupements de `genres.ts`.
 - Affichage `components/ThemeBrowser.tsx` (accueil + « Changer de thème ») : une rangée qui défile par famille, puces de familles, « Tout voir », recherche.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
