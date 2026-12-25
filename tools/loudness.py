@@ -33,19 +33,10 @@ def boost(path, lufs: float) -> None:
     tmp.replace(path)
 
 
-def run():
-    bank = json.loads((BANK / 'bank.json').read_text(encoding='utf-8'))
-    cache = json.loads(CACHE.read_text(encoding='utf-8')) if CACHE.exists() else {}
-    # 1. extraits nettement plus faibles que la cible : remontés dans le fichier (une seule fois : le cache les remesure ensuite)
-    weak = [BANK / t['audio'] for t in bank['tracks'] if (cache.get(t['audio']) or {}).get('lufs') is not None
-            and -70 < cache[t['audio']]['lufs'] < TARGET - 1.5
-            and cache[t['audio']].get('key') == f"{(BANK / t['audio']).stat().st_size}:{int((BANK / t['audio']).stat().st_mtime)}"]
-    with ThreadPoolExecutor(8) as ex:
-        list(ex.map(lambda f: boost(f, cache[f'audio/{f.name}']['lufs']), weak))
-    if weak:
-        print(f'{len(weak)} extraits trop faibles remontés')
+def mesurer(tracks, cache) -> int:
+    """Mesure les fichiers nouveaux ou changés"""
     todo = []
-    for t in bank['tracks']:
+    for t in tracks:
         f = BANK / t['audio']
         st = f.stat()
         key = f'{st.st_size}:{int(st.st_mtime)}'
@@ -54,9 +45,24 @@ def run():
     with ThreadPoolExecutor(8) as ex:
         for (rel, _, key), lufs in zip(todo, ex.map(lambda x: measure(x[1]), todo)):
             cache[rel] = {'key': key, 'lufs': lufs}
+    return len(todo)
+
+
+def run():
+    bank = json.loads((BANK / 'bank.json').read_text(encoding='utf-8'))
+    tracks = [t for t in bank['tracks'] if t.get('audio')]  # les objets de TimeBuzz n'ont pas de son
+    cache = json.loads(CACHE.read_text(encoding='utf-8')) if CACHE.exists() else {}
+    n = mesurer(tracks, cache)
+    # extraits nettement plus faibles que la cible : remontés dans le fichier, puis remesurés
+    weak = [BANK / t['audio'] for t in tracks if cache[t['audio']]['lufs'] is not None and -70 < cache[t['audio']]['lufs'] < TARGET - 1.5]
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda f: boost(f, cache[f'audio/{f.name}']['lufs']), weak))
+    if weak:
+        print(f'{len(weak)} extraits trop faibles remontés')
+        mesurer(tracks, cache)
     CACHE.write_text(json.dumps(cache, indent=0), encoding='utf-8')
     values = []
-    for t in bank['tracks']:
+    for t in tracks:
         lufs = cache.get(t['audio'], {}).get('lufs')
         t.pop('gain', None)
         if lufs is None or lufs < -70:
@@ -69,8 +75,8 @@ def run():
     values.sort()
     if values:
         q = lambda p: values[min(len(values) - 1, int(p * len(values)))]
-        print(f'volume : {len(todo)} mesuré(s) ; LUFS min {values[0]:.1f}, 10 % {q(.1):.1f}, médiane {q(.5):.1f}, 90 % {q(.9):.1f}, max {values[-1]:.1f}'
-              f' ; {sum(1 for t in bank["tracks"] if "gain" in t)} extraits baissés (cible {TARGET} LUFS)')
+        print(f'volume : {n} mesuré(s) ; LUFS min {values[0]:.1f}, 10 % {q(.1):.1f}, médiane {q(.5):.1f}, 90 % {q(.9):.1f}, max {values[-1]:.1f}'
+              f' ; {sum(1 for t in tracks if "gain" in t)} extraits baissés (cible {TARGET} LUFS)')
 
 
 if __name__ == '__main__':

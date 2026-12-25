@@ -241,6 +241,7 @@ Construite à partir des vidéos YouTube de blind test de Gabin (`E:\Banque Blin
    - **Que de la musique dans un extrait** (demande de Gabin, 25/12/2026) : jamais de tic-tac ni de voix qui donne la réponse, au moins 10 s de musique ; si la vidéo n'en donne que 5, on répète ces 5 s, on ne comble pas avec la suite de la vidéo.
      `.tmp/work/musique.json` (`"video@debut": [de, a]`, secondes de la vidéo) dit quelle partie garder ; `cut_audio` la répète jusqu'à 15 s et recoupe seulement les sons dont la partie a changé.
      Vidéo « MUSIQUES 2026 » : 5,1 s de musique, 5 s de tic-tac, puis une voix dit le titre sur les mêmes 5 s (vérifié sur les 50). Les 50 autres vidéos n'ont pas ce découpage (son moyen de chaque vidéo comparé).
+     Débuts nettoyés aussi (25/12/2026) : bout du son précédent puis blanc sur 245 extraits. `debut` d'une nouvelle vidéo = la musique elle-même, pas la seconde ronde juste avant.
    - Le lecteur joue l'extrait en boucle (mode écrit : 20 s d'écoute > durée de certains extraits).
    - Vidéo en double ignorée : « TOUT GENRE (cinéma…hits gaming) » = « TOUT GENRE 2 » (pas de `extraits.json`).
    - Deux vidéos différentes avec le même nom de fichier : copier la nouvelle sous un autre nom dans `.tmp/videos/` (`COPIES` de common.py, lue avant le dossier de Gabin). Fait pour « TOUT GENRE n2 » (25/12/2026, 50 nouveautés).
