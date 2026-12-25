@@ -45,6 +45,8 @@ Les vignettes (1 image par seconde) et le volume sonore sont déjà extraits dan
 - `debut` : seconde où la musique de l'extrait commence. `revelation` : seconde où la réponse apparaît.
   `fin` : dernière seconde de la révélation, avant l'extrait suivant (ou avant un écran de transition).
   L'audio de `debut` à `fin` deviendra le fichier de l'extrait : n'y mets pas la musique de l'extrait suivant.
+  **Écoute la structure du son avant de découper** : si la musique s'arrête avant la réponse (tic-tac, blanc) ou si une voix dit le titre,
+  ajoute `"musique": [de, a]` (secondes de la vidéo, seulement la musique). Ce passage sera répété s'il dure moins de 10 s.
 - `image` : un instant de la révélation où l'image (affiche, scène) est belle → jaquette.
   `cover_crop` (une fois pour la vidéo) : zone de cette image à garder, en fractions [x, y, largeur, hauteur].
   Si la révélation montre la scène / l'affiche dans une fenêtre au milieu d'un décor, recadre sur cette fenêtre

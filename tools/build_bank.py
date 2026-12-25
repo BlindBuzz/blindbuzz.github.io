@@ -11,6 +11,7 @@ Usage : py -3 tools/build_bank.py [--dry]     (--dry : rapport seulement, rien n
 - Rapport : .tmp/work/fusion.txt
 """
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -166,7 +167,29 @@ def silences(e) -> list[tuple[float, float]]:
     return out
 
 
+# partie de chaque extrait où il n'y a QUE de la musique (sans compte à rebours ni voix qui donne la réponse), en secondes de la vidéo :
+# { "video@debut": [de, a] } (rempli quand le découpage de la vidéo ne suffit pas ; `debut` reste la clé de l'extrait, ne pas le changer)
+MUSIQUE = load_json(WORK / 'musique.json', {})
+BOUCLE_MIN = 10.0  # plus court : on répète le passage dans le fichier…
+BOUCLE_DUREE = 15.0  # …jusqu'à cette durée au moins (ensuite le lecteur reprend au début)
+
+
+def musique(e):
+    return MUSIQUE.get(f"{e['_video'].name}@{float(e['debut']):g}") or e.get('musique')
+
+
 def cut_audio(e, out: Path):
+    m = musique(e)
+    if m:
+        a, b = m
+        d = b - a
+        n = 1 if d >= BOUCLE_MIN else math.ceil(BOUCLE_DUREE / d)
+        fin = 0.8 if n == 1 else 0.12  # répété : raccord court
+        fc = (f'[0:a]atrim=0:{d:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={d - fin:.3f}:d={fin},asplit={n}' + ''.join(f'[p{i}]' for i in range(n)) + ';'
+              + ''.join(f'[p{i}]' for i in range(n)) + f'concat=n={n}:v=0:a=1[o]')
+        subprocess.run([FFMPEG, '-v', 'error', '-y', '-ss', f'{a:.3f}', '-t', f'{d + 0.05:.3f}', '-i', str(e['_video']), '-vn', '-filter_complex', fc,
+                        '-map', '[o]', '-ac', '2', '-ar', '44100', '-b:a', '128k', str(out)], check=True)
+        return
     a, b = float(e['debut']), float(e['fin'])
     dur = b - a
     gaps = silences(e)
@@ -382,10 +405,13 @@ def main():
             a = BANK / t['audio']
             c = BANK / t['cover']
             src = f"{t['source']['video']}@{t['source']['at']:g}"
-            if reg.get(t['id']) != src:
+            m = musique(best)
+            coupe = src + (f'|{m[0]:g}-{m[1]:g}' if m else '')  # partie gardée changée : on recoupe le son, pas l'image
+            if reg.get(t['id']) != coupe:
                 a.unlink(missing_ok=True)
-                c.unlink(missing_ok=True)
-                reg[t['id']] = src
+                if reg.get(t['id'], '').split('|')[0] != src:
+                    c.unlink(missing_ok=True)
+                reg[t['id']] = coupe
             if not a.exists():
                 cut_audio(best, a)
             web = WORK / 'covers-web' / f"{t['id']}.jpg"  # affiche officielle trouvée par tools/fetch_covers.py
