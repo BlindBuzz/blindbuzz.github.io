@@ -10,7 +10,7 @@ interface Item { theme: Theme; n: number }
  * Thèmes prêts à jouer, rangés par familles (accueil et « Changer de thème »).
  * - « Tous » : une rangée par famille, qui défile de côté (flèches ‹ › sur ordinateur) + « Tout voir ».
  * - Une famille choisie, ou une recherche : toutes ses cartes en grille.
- * Seuls les thèmes d'au moins `MIN_THEME_TRACKS` musiques sont montrés.
+ * Seuls les thèmes d'au moins `MIN_THEME_TRACKS` musiques (ou `theme.min`) sont montrés.
  */
 export function ThemeBrowser({ families, tracks, adapt, onPlay, onEndless }: {
   families: ThemeFamily[];
@@ -24,7 +24,7 @@ export function ThemeBrowser({ families, tracks, adapt, onPlay, onEndless }: {
   const [q, setQ] = useState('');
   const groups = useMemo(() => families.map((f) => ({
     family: f,
-    items: f.themes.map((theme) => ({ theme, n: themeCount({ ...theme, filters: adapt(theme.filters) }, tracks) })).filter((x) => x.n >= MIN_THEME_TRACKS),
+    items: f.themes.map((theme) => ({ theme, n: themeCount({ ...theme, filters: adapt(theme.filters) }, tracks) })).filter((x) => x.n >= (x.theme.min ?? MIN_THEME_TRACKS)),
   })).filter((g) => g.items.length), [families, tracks, adapt]);
 
   const total = groups.reduce((s, g) => s + g.items.length, 0);

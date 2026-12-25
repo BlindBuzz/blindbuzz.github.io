@@ -95,6 +95,8 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 ## Thèmes prêts à jouer (15/12/2026, demande de Gabin : « toutes les sous-catégories de plus de 50 musiques », lisible)
 - `src/themes.ts` : `FAMILIES` (Pour commencer, Par époque, Chansons, Cinéma, Séries & télé, Animation, Jeux vidéo ; + Objets en TimeBuzz via `familiesFor`).
   Un thème n'apparaît que s'il a ≥ 50 musiques (`MIN_THEME_TRACKS`) : les petits (K-pop, reggae, pubs…) se montreront seuls quand la banque grandira.
+- **Musiques de 2026** (25/12/2026, demande de Gabin : « que des musiques de 2026 », au moins 20) : famille à part `YEAR_FAMILY` (`ANNEE` à changer l'année suivante), cartes dès 20 musiques (`Theme.min`), absente de TimeBuzz.
+  Seulement les vraies sorties de l'année (dates vérifiées sur Deezer / iTunes) : une vidéo « Hits 2026 » contient aussi des titres de 2025, gardés dans la banque avec leur vraie année.
 - Filtre `Filters.tags` = sous-genre EXACT (pas un mot du titre) ; `genre()` reprend les regroupements de `genres.ts`.
 - Affichage `components/ThemeBrowser.tsx` (accueil + « Changer de thème ») : une rangée qui défile par famille, puces de familles, « Tout voir », recherche.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
@@ -151,7 +153,7 @@ règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/
 - Une image (ou un rébus emoji, une devinette, un drapeau) apparaît, chacun écrit autant d'essais qu'il veut. Premier = 10 points, ensuite 9 moins 1 par seconde de retard, 1 au moins. Premier à 50 / 100 / 150.
   16 thèmes (`THEMES_POP`), 3 niveaux, jamais deux fois la même réponse dans une partie (`clePop`) ni deux fois le même thème de suite. Le chrono part quand l'image est affichée ; image introuvable après 7 s = question remplacée.
 - Essais = messages `flux` (`k: 'essai'`), verdict renvoyé à ce seul téléphone par `room.avis` ; un essai sans verdict est renvoyé. `jugerPop` : fautes tolérées, mais pas une autre réponse du même thème (Iran / Irak) ni un autre numéro (Rocky 2 / 3).
-- **Questions et images PRIVÉES** : clé `jeux.pop` de bank.json (`LignePop` dans `contenu.ts`), images `covers/pop-<empreinte>.jpg` (600 px, environ 77 Mo en tout ; bucket entier 942 Mo sur 1 Go le 24/12/2026, quota partagé). Sources `.tmp/work/pop/`.
+- **Questions et images PRIVÉES** : clé `jeux.pop` de bank.json (`LignePop` dans `contenu.ts`), images `covers/pop-<empreinte>.jpg` (600 px, environ 77 Mo en tout ; bucket entier 958 Mo sur 1 Go le 25/12/2026, quota partagé). Sources `.tmp/work/pop/`.
   1. `py -3 tools/pop_images.py ecrans|jeux|wiki|persos|logos` cherche les images (Cinemeta, Steam, Wikipédia, AniList, TVmaze…) -> `img/` + `trouve-*.json`. **Une seule étape « wiki / persos » à la fois** : Wikipédia bloque sinon (429).
      `ecrans-tt.txt` = identifiant IMDb donné à la main, `pages.txt` = page Wikipédia ou numéro Steam. `node tools/pop_logos.mjs` (PowerShell) = logos et silhouettes de pays.
   2. **Relire à l'œil** (planches) : `refus.txt` (image fausse, ou qui écrit la réponse), `recadrer.txt` (clé gauche haut droite bas), `titres.txt` (clé|réponse|alias|niveau ; « -nom » retire un alias).
@@ -222,6 +224,8 @@ Construite à partir des vidéos YouTube de blind test de Gabin (`E:\Banque Blin
    - Blancs/compte à rebours au milieu d'un extrait (vidéo des génériques de dessins animés) retirés au découpage.
    - Le lecteur joue l'extrait en boucle (mode écrit : 20 s d'écoute > durée de certains extraits).
    - Vidéo en double ignorée : « TOUT GENRE (cinéma…hits gaming) » = « TOUT GENRE 2 » (pas de `extraits.json`).
+   - Une nouvelle œuvre de même titre qu'une ancienne prend « -2 » (`reserved` : Pocahontas de PLK ≠ Disney) : écrire ses tags sous cet identifiant.
+   - Pochettes de chansons introuvables sur iTunes : pochette de l'album sur Deezer (`.tmp/work/pochettes2026.py`) -> `covers-web/<id>.jpg`.
 **Banque en ligne PRIVÉE (choix de Gabin, 11/12/2026, pour jouer depuis n'importe quel ordinateur)** : bucket Supabase `buzzik`
 (projet Road2Fit, `supabase/buzzik-bucket.sql`, aucune règle d'accès) lu seulement par la fonction `supabase/functions/buzzik-bank`
 après le « code Buzzik » (secret `BUZZIK_CODE`, tapé une fois sur le grand écran, `src/components/BankGate.tsx`) → liens signés 24 h.

@@ -9,7 +9,7 @@ const bank: Track[] = [];
 let n = 0;
 for (const category of CATS) {
   for (const difficulty of [1, 2, 3] as const) {
-    for (const year of [1965, 1975, 1985, 1995, 2003, 2012, 2020, undefined]) {
+    for (const year of [1965, 1975, 1985, 1995, 2003, 2012, 2020, 2026, undefined]) {
       const franchise = ['Disney', 'Pokémon', 'Mario', 'Star Wars', undefined][n % 5];
       bank.push({ id: `t${n++}`, title: `Titre ${n}`, category, difficulty, year, franchise, audio: '' });
     }
@@ -84,5 +84,13 @@ describe('thèmes par sous-genre (tags)', () => {
     expect(FAMILIES.every((f) => f.themes.length > 0)).toBe(true);
     expect(new Set(FAMILIES.map((f) => f.id)).size).toBe(FAMILIES.length);
     expect(familiesFor(true)[0].themes).toBe(TIME_THEMES);
+  });
+  it('année à part : seulement cette année, jamais en TimeBuzz', () => {
+    const f = th('annee-chansons');
+    expect(f.min).toBe(20);
+    expect(matches({ ...mk('n', 'chanson', []), year: 2026 }, f.filters)).toBe(true);
+    for (const year of [2025, 2027, undefined]) expect(matches({ ...mk('v', 'chanson', []), year }, f.filters)).toBe(false);
+    expect(familiesFor(false).some((x) => x.id === 'annee')).toBe(true);
+    expect(familiesFor(true).some((x) => x.id === 'annee')).toBe(false);
   });
 });

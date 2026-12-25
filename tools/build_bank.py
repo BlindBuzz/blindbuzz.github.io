@@ -299,6 +299,9 @@ def main():
         works[f'{wk}|{cat}'] = themes
 
     used_ids = set()
+    # identifiants déjà pris par un extrait toujours présent : une nouvelle œuvre de même titre prend « -2 » (Pocahontas de PLK / Disney)
+    sources = {src_of(e) for e in items}
+    reserved = {t['id'] for k, t in old_by_src.items() if k in sources}
     tracks = []
     for wk, themes in works.items():
         multi = len(themes) > 1
@@ -311,7 +314,7 @@ def main():
             base = slugify(best['titre']) + (f"-{slugify(best.get('morceau') or 'theme')}" if multi else '')
             tid = prev['id'] if prev else base
             i = 2
-            while tid in used_ids:
+            while tid in used_ids or (not prev and tid in reserved):
                 tid = f'{base}-{i}'
                 i += 1
             used_ids.add(tid)

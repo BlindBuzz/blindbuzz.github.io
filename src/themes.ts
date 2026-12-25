@@ -13,6 +13,8 @@ export interface Theme {
   filters: Filters;
   /** Nombre de musiques de la partie (20 par défaut) */
   count?: number;
+  /** Nombre de musiques à partir duquel la carte se montre (`MIN_THEME_TRACKS` par défaut) */
+  min?: number;
 }
 
 /** Une famille de thèmes = une rangée de cartes sur l'accueil (« Cinéma », « Jeux vidéo »…) */
@@ -58,7 +60,16 @@ function family(id: string, name: string, emoji: string, palette: [string, strin
   return { id, name, emoji, themes: raw.map(([tid, tname, temoji, filters], i) => ({ id: tid, name: tname, emoji: temoji, filters, colors: palette[i % palette.length] })) };
 }
 
+/** Une année à part (demande de Gabin, 25/12/2026), dès 20 musiques. Pour l'année suivante : changer `ANNEE`. */
+const ANNEE = 2026;
+const YEAR_FAMILY: ThemeFamily = family('annee', `Musiques de ${ANNEE}`, '🆕', [['#f06595', '#5f3dc4'], ['#22b8cf', '#1864ab']], [
+  ['annee-chansons', `Chansons de ${ANNEE}`, '🎤', F({ categories: ['chanson'], yearFrom: ANNEE, yearTo: ANNEE })],
+  ['annee-tout', `Tout ${ANNEE}`, '🆕', F({ categories: ALL, yearFrom: ANNEE, yearTo: ANNEE })],
+]);
+YEAR_FAMILY.themes.forEach((t) => { t.min = 20; });
+
 export const FAMILIES: ThemeFamily[] = [
+  YEAR_FAMILY,
   family('essentiels', 'Pour commencer', '⭐', [['#69db7c', '#0ca678'], ['#ffa94d', '#e8590c'], ['#845ef7', '#3b1c8c'], ['#f06595', '#a61e4d']], [
     ['tout', 'Tout mélangé', '🎲', F({ categories: ALL })],
     ['facile', 'Tout mélangé facile', '😎', F({ categories: ALL, difficulties: [1] })],
@@ -183,9 +194,9 @@ export const FAMILIES: ThemeFamily[] = [
 /** Tous les thèmes de BlindBuzz, à plat */
 export const THEMES: Theme[] = FAMILIES.flatMap((f) => f.themes);
 
-/** Familles affichées : en TimeBuzz, les objets & monuments d'abord */
+/** Familles affichées : en TimeBuzz, les objets & monuments d'abord, et pas d'année à part (la réponse serait toujours la même) */
 export function familiesFor(time: boolean): ThemeFamily[] {
-  return time ? [TIME_FAMILY, ...FAMILIES] : FAMILIES;
+  return time ? [TIME_FAMILY, ...FAMILIES.filter((f) => f !== YEAR_FAMILY)] : FAMILIES;
 }
 
 /** Nombre minimum de musiques pour qu'un thème soit proposé (demande de Gabin : plus de 50 musiques différentes) */
