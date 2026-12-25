@@ -232,7 +232,7 @@ export function matches(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean
 
 function matchesRest(t: Track, f: Filters, opts: { ignoreDifficulty?: boolean }): boolean {
   if (!opts.ignoreDifficulty && f.difficulties.length && !f.difficulties.includes(t.difficulty)) return false;
-  if (f.needYear && !t.year) return false;
+  if (f.needYear && (!t.year || t.yearDoubt)) return false;
   if (f.yearFrom && (!t.year || t.year < f.yearFrom)) return false;
   if (f.yearTo && (!t.year || t.year > f.yearTo)) return false;
   if (f.tags?.length) {

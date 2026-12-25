@@ -103,7 +103,7 @@ export function EditorPage({ testId }: { testId: string }) {
             const fix = (f: Filters): Filters => ({ ...f, needYear: yr || undefined });
             set({ settings: s, ...(t.gen ? { gen: { ...t.gen, filters: fix(t.gen.filters) } } : {}), ...(t.infinite ? { infinite: fix(t.infinite) } : {}) });
           }} />
-          {isTime(t.settings) && t.trackIds.some((id) => byId.has(id) && !byId.get(id)?.year) && <p className="muted small">⏱️ Les musiques sans année de sortie seront sautées automatiquement pendant la partie.</p>}
+          {isTime(t.settings) && t.trackIds.some((id) => byId.has(id) && (!byId.get(id)?.year || byId.get(id)?.yearDoubt)) && <p className="muted small">⏱️ Les musiques sans année de sortie sûre seront sautées automatiquement pendant la partie.</p>}
         </section>
       </div>
     </div>

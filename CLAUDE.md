@@ -81,7 +81,12 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - Points à la révélation : `yearPoints` (rules.ts) = max × (1 − écart / W), W = 6 / 9 / 12 ans selon la difficulté (facile / moyen / difficile),
   0 au-delà ; ×2 / ×3 des manches double et finale (seule manche spéciale en TimeBuzz). `PubState.yearRes` = classement par écart.
 - Pas de `pushResult` en TimeBuzz (n'apprend pas la difficulté). Test : `node tests/e2e.mjs --only=time`.
-- Années écrites de mémoire par les sous-agents : vérification `py -3 tools/check_years.py` (Wikidata / MusicBrainz) -> `.tmp/work/years-diff.txt`.
+- **Années toutes vérifiées le 25/12/2026** (demande de Gabin : « TimeBuzz n'a aucun sens s'il y a la moindre erreur ») : 194 corrigées ou ajoutées sur 3069. Règles : `tools/ANNEES-CONSIGNES.md`
+  (chanson = première sortie publique par cet artiste, album compris ; film = première sortie en salle ; série, anime, émission = première diffusion ; jeu = première sortie mondiale).
+  `Track.yearDoubt` = année incertaine (deux dates défendables, source mince), jamais vérifiée, ou écrite dans le titre : gardée dans BlindBuzz, absente de TimeBuzz et d'« Avant ou après ? ».
+  **Toute nouvelle vidéo** : `py -3 tools/preuves_annees.py` (Wikipédia, Wikidata, MusicBrainz, iTunes, Deezer ; passe par `tools/wiki.py`, qui respecte les limites de Wikipédia) -> les cas non confirmés à des agents
+  (`.tmp/work/annees/lots/` -> `reponses/`) -> relire -> `py -3 tools/annees.py fusion` -> build_bank. Décisions à la main : `.tmp/work/annees/corrections.json`. Sans cela, une nouvelle musique reste hors des jeux d'années.
+  Jamais d'année sur la fiche ni sur l'image (« MAGNUM | 1980-1988 » donnait la réponse) : une image recadrée va dans `covers-web/<id>.jpg`. Contrôle du 25/12 : lecture de texte Windows, `.tmp/work/annees/ocr.ps1`.
 - e2e : une page en arrière-plan ne joue pas les animations (fiche vide sur les captures) -> `bringToFront()` avant la capture.
 - **Catégorie « objet » (Objets & monuments), TimeBuzz seulement** : 688 objets, inventions, monuments, marques… (8 thèmes = tags :
   quotidien, technologie, monuments, transports, sciences, marques, loisirs, mode ; `TIME_THEMES` dans themes.ts). Pas d'audio,

@@ -404,6 +404,8 @@ def main():
         import loudness  # volume égalisé (gain dans bank.json, extraits trop faibles remontés)
         loudness.run()
         add_objets()
+        import annees  # années vérifiées ; les incertaines sortent des jeux d'années
+        annees.run()
         import apero  # questions d'ApéroBuzz (privées)
         apero.run()
         import quizz  # questions de QuizzBuzz (privées)

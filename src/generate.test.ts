@@ -1,3 +1,4 @@
+import { reserveAvant } from './jeux/logic';
 import { describe, expect, it } from 'vitest';
 import { matches, parseRequest, pickTracks, workKey } from './generate';
 import type { Track } from './types';
@@ -173,6 +174,12 @@ describe('objets & monuments (TimeBuzz seulement)', () => {
 });
 
 describe('needYear (TimeBuzz)', () => {
+  it('une année incertaine ne sort jamais dans les jeux d\'années, mais reste dans BlindBuzz', () => {
+    const t = { ...bank[0], year: 1994, yearDoubt: true }, f = { categories: [], difficulties: [], keywords: [] };
+    expect(matches(t, f)).toBe(true);
+    expect(matches(t, { ...f, needYear: true })).toBe(false);
+    expect(reserveAvant([t, { ...t, id: 'sure', yearDoubt: undefined }], 'tout').map((x) => x.id)).toEqual(['sure']);
+  });
   const yb: Track[] = [T('avec1', { year: 1994 }), T('avec2', { title: 'avec2', year: 2001 }), T('sans', { title: 'sans' })];
   const f = { categories: [], difficulties: [], keywords: [] };
   it('matches écarte une musique sans année seulement avec needYear', () => {

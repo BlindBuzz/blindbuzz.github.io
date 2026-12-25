@@ -31,6 +31,8 @@ export interface Track {
   popularity?: number;
   /** Peut être négatif (avant J.-C.) pour les objets & monuments */
   year?: number;
+  /** Année pas confirmée par des sources sûres (tools/annees.py) : la musique ne sort jamais dans les jeux d'années */
+  yearDoubt?: boolean;
   /** Objets & monuments : ce qui est daté (« fin de construction », « premier vol »…) */
   detail?: string;
   /** Objets & monuments : fichier Wikimedia Commons de l'image (mention discrète sur la fiche) */

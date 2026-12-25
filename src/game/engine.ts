@@ -365,7 +365,7 @@ export class HostGame {
   start() {
     if (this.tournoi && this.s.players.length < 2) return;
     // TimeBuzz : une musique sans année est sautée (retirée de la liste)
-    if (isTime(this.cfg)) this.s.trackIds = this.s.trackIds.filter((id) => !!this.byId.get(id)?.year);
+    if (isTime(this.cfg)) this.s.trackIds = this.s.trackIds.filter((id) => { const t = this.byId.get(id); return !!t?.year && !t.yearDoubt; });
     if (!this.s.trackIds.length) this.refill();
     if (isQuizz(this.cfg)) this.preparerQuizz();
     if (!this.s.trackIds.length && !this.s.qz) return;

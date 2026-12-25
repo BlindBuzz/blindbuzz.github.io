@@ -28,7 +28,7 @@ export const ecartVoulu = (n: number): [number, number] => (n <= 2 ? [20, 60] : 
 export const ecartReel = (a: number, b: number) => Math.abs(a - b) / Math.max(ageFactor(a), ageFactor(b));
 
 export function reserveAvant(tracks: Track[], f: FamilleAvant): Track[] {
-  return tracks.filter((t) => t.year !== undefined && t.category !== 'quizz' && !/\b(1\d{3}|20\d\d)\b/.test(`${t.title} ${t.detail ?? ''}`)
+  return tracks.filter((t) => t.year !== undefined && !t.yearDoubt && t.category !== 'quizz' && !/\b(1\d{3}|20\d\d)\b/.test(`${t.title} ${t.detail ?? ''}`)
     && (f === 'tout' || (f === 'objets' ? t.category === 'objet' : f === 'chansons' ? t.category === 'chanson' : !['objet', 'chanson', 'autre'].includes(t.category))));
 }
 /** Deux œuvres jamais vues dans la partie, pas de la même saga, à la bonne distance ; null s'il n'y en a plus */
