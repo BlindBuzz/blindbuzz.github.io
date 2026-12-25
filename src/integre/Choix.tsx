@@ -12,6 +12,7 @@ import { QuizzThemes } from '../components/QuizzThemes';
 import { SettingsForm } from '../components/SettingsForm';
 import { ThemeBrowser } from '../components/ThemeBrowser';
 import { matches, parseRequest } from '../generate';
+import { reglesDe } from '../jeux/commun';
 import { JEUX } from '../jeux/PageJeu';
 import { Entree, ReglagesApero } from '../pages/Apero';
 import { garderChoix, garderReglagesQuizz, lireReglagesQuizz, nomPartie, quizzDe } from '../quizz';
@@ -147,7 +148,7 @@ function Telephones({ jeu, config }: { jeu: JeuTel; config: C<JeuTel> | null }) 
   return (
     <>
       <div className="card glass jx-options"><x.Options o={o} set={setO} joueurs={8} c={bank.jeux} /></div>
-      <ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul>
+      <ul className="ap-aide">{reglesDe(x, o).map((t) => <li key={t}>{t}</li>)}</ul>
       <Barre config={{ jeu, o: o as Record<string, unknown> }} />
     </>
   );

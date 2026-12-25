@@ -155,6 +155,8 @@ règles pures dans `logic.ts` et `carte.ts` (tests `jeux.test.ts`). Adresses `#/
 - **BluffBuzz** : vérité 2 points, 1 point par personne piégée, vérité écrite du premier coup = 2 points sans voter ; bluffs identiques regroupés, leurres du jeu s'il y a moins de 4 réponses, dernière question double.
 - **DrawBuzz** (nom exact voulu par Gabin) : question `k: 'dessin'`, messages `flux` (traits par paquets de 250 ms ou plus : chaque message part à tous les téléphones, quota partagé avec Road2Fit) ;
   le téléphone annonce la longueur de ses traits (`etat`), le grand écran redemande ce qui manque (`retrait`). Mots de `dessin.txt` + titres connus de la banque.
+  **Pour répondre** (`mode`, demande de Gabin, 25/12/2026) : « Au buzzer » (par défaut, l'artiste juge) ou « Réponse écrite » comme PopBuzz : essais libres (`useEssais` de `PopTel.tsx`, partagé avec PopBuzz), jugés par `jugerDessin` ;
+  première bonne réponse 10 points, ensuite 9 et moins 1 tous les 1/30 du temps (3 s pour 1 min 30), +2 / +4 pour un mot moyen / difficile, artiste jusqu'à 10 selon la part de gens qui trouvent. Robot : `--only=draw --ecrit`.
 - **MimeBuzz** : équipes, mêmes cartes en 3 manches (parler, un mot, mimer), la carte n'est que sur le téléphone de la personne qui fait deviner.
 - **GéoBuzz** : `k: 'carte'` (réponse « lat,lon ») et drapeaux (`pays.ts`, 197 pays, niveaux, familles de drapeaux ressemblants ; Tchad/Roumanie et Indonésie/Monaco valent l'un pour l'autre à l'écrit).
   `public/geo/` est public : fond Natural Earth (domaine public) et drapeaux flag-icons (MIT), fabriqués par `tools/carte.mjs`.

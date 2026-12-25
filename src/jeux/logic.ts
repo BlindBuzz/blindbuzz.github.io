@@ -1,5 +1,5 @@
 // Règles pures des jeux à téléphones : Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz.
-import { acceptedAnswers, checkAnswer, normalize } from '../bank';
+import { acceptedAnswers, checkAnswer, normalize, unroman } from '../bank';
 import { ageFactor } from '../game/rules';
 import { workKey } from '../generate';
 import type { Track } from '../types';
@@ -113,12 +113,38 @@ export function motsDeLaBanque(tracks: Track[]): LigneMot[] {
     const k = workKey(t);
     if (vus.has(k)) continue;
     vus.add(k);
-    l.push([t.title, t.category === 'jeu-video' ? 'jeu vidéo' : t.category === 'film' ? 'film' : 'série ou dessin animé', t.difficulty + 1]);
+    l.push([t.title, t.category === 'jeu-video' ? 'jeu vidéo' : t.category === 'film' ? 'film' : 'série ou dessin animé', t.difficulty + 1, ...(t.aliases?.length ? [t.aliases] : [])] as LigneMot);
   }
   return l;
 }
 /** « _ _ _ _ » avec la première lettre de chaque mot : l'aide à mi-temps */
 export const aide = (mot: string) => mot.split(' ').map((m) => [...m].map((c, i) => (/[\p{L}\p{N}]/u.test(c) ? (i ? '_' : c.toUpperCase()) : c)).join(' ')).join('   ');
+
+/** Mots qui ne comptent pas dans une réponse écrite : « vélo » vaut « faire du vélo », « c'est un chat » vaut « chat » */
+const VIDES = new Set('c est ca un une le la les l du de des d a au aux en et son sa ses faire avoir etre'.split(' '));
+const essentiel = (s: string) => unroman(normalize(s)).split(' ').filter((m) => m && !VIDES.has(m));
+/** « elefant » s'entend comme « éléphant » : on écrit vite, sur un téléphone */
+const alOreille = (s: string) => s.replace(/ph/g, 'f').replace(/y/g, 'i').replace(/(.)\1/g, '$1').replace(/ /g, '');
+/** DrawBuzz à l'écrit. `formes` = tous les autres mots du jeu : « bateau » n'est pas « gâteau » avec une faute */
+export function jugerDessin(mot: LigneMot, dit: string, formes?: ReadonlySet<string>): 'ok' | 'presque' | 'non' {
+  const bons = acceptedAnswers({ title: mot[0], aliases: mot[3] }), a = unroman(normalize(dit)), e = essentiel(dit);
+  if (!a) return 'non';
+  if (bons.some((b) => b.replace(/ /g, '') === a.replace(/ /g, '') || (e.length > 0 && essentiel(b).join(' ') === e.join(' ')))) return 'ok';
+  const chiffres = (s: string) => (s.match(/\d+/g) ?? []).join();
+  if (!formes?.has(a) && bons.some((b) => chiffres(b) === chiffres(a) && alOreille(b) === alOreille(a))) return 'ok';
+  const v = formes?.has(a) ? 'non' : checkAnswer(dit, bons);
+  if (v === 'ok') return bons.some((b) => chiffres(b) === chiffres(a) && checkAnswer(dit, [b]) === 'ok') ? 'ok' : 'presque';
+  // un des mots de la réponse : « feu » pour « feu tricolore »
+  return v === 'non' && bons.some((b) => essentiel(b).some((m) => m.length > 2 && e.includes(m))) ? 'presque' : v;
+}
+export const formesDessin = (l: LigneMot[]) => new Set(l.flatMap((x) => acceptedAnswers({ title: x[0], aliases: x[3] })));
+/** Mot moyen ou difficile : points en plus pour qui le trouve et pour l'artiste */
+export const BONUS_MOT = [0, 0, 2, 4];
+/** À l'écrit : 10 points pour la première bonne réponse ; ensuite 9, moins 1 à chaque « cran » de retard (3 s pour un dessin de 1 min 30), 1 au moins */
+export const pointsDessin = (ms: number, premier: number | undefined, temps: number, niveau: number) =>
+  BONUS_MOT[niveau] + (premier === undefined ? 10 : Math.max(1, 9 - Math.floor((ms - premier) / (temps * 1000 / 30))));
+/** L'artiste : 10 points si tout le monde trouve, 5 si la moitié trouve… */
+export const pointsArtiste = (trouves: number, devineurs: number, niveau: number) => (trouves ? Math.max(1, Math.round((10 * trouves) / Math.max(trouves, devineurs))) + BONUS_MOT[niveau] : 0);
 
 // ---------- MimeBuzz ----------
 export const MANCHES_MIME = [

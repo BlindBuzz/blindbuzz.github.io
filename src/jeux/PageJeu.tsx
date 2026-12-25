@@ -18,7 +18,7 @@ import { uid } from '../storage';
 import type { Bank } from '../types';
 import { AVANT } from './Avant';
 import { BLUFF } from './Bluff';
-import { ecrireJeu, lireJeu, type JeuDef, type LigneFin, type Resultat } from './commun';
+import { ecrireJeu, lireJeu, reglesDe, type JeuDef, type LigneFin, type Resultat } from './commun';
 import type { ContenuJeux } from './contenu';
 import { DRAW } from './Draw';
 import { GEO } from './Geo';
@@ -92,7 +92,7 @@ function Reglages({ x, c, o, setO, local, lancer, presents, reprendre }: { x: De
             <div className="jx-options"><x.Options o={o} set={setO} joueurs={presents.length} c={c} /></div>
             <button className="btn btn-primary btn-big jx-lancer" disabled={manque > 0} onClick={lancer}>▶ Lancer la partie</button>
             {manque > 0 && <p className="muted small">Il faut au moins {x.min} téléphones connectés (encore {manque}).</p>}
-            <ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul>
+            <ul className="ap-aide">{reglesDe(x, o).map((t) => <li key={t}>{t}</li>)}</ul>
           </section>
         </div>
       </div>
@@ -128,7 +128,7 @@ export function Table({ x, l, b, garder, quitter, rejouer, assez }: { x: Def; l:
       {v.statut === 'off' && !INTEGRE && <p className="ap-bandeau">📱 La salle est fermée. <button className="btn btn-sm" onClick={() => room.ouvrir({ local: v.local })}>Ouvrir la salle</button></p>}
       <main className="ap-scene jx-scene">{l.r ? <Fin n={l.n} r={l.r} joueurs={joueurs} rejouer={assez ? rejouer : undefined} quitter={quitter} /> : <x.Partie n={l.n} joueurs={joueurs} o={l.o as object} c={b.jeux!} tracks={b.tracks} fin={fin} />}</main>
       {v.statut === 'ailleurs' && <SalleAilleurs />}
-      {aide && <Modal onClose={() => setAide(false)}><h2>{x.emoji} {x.nom}</h2><ul className="ap-aide">{x.regles.map((t) => <li key={t}>{t}</li>)}</ul><button className="btn btn-primary" onClick={() => setAide(false)}>Compris</button></Modal>}
+      {aide && <Modal onClose={() => setAide(false)}><h2>{x.emoji} {x.nom}</h2><ul className="ap-aide">{reglesDe(x, l.o as object).map((t) => <li key={t}>{t}</li>)}</ul><button className="btn btn-primary" onClick={() => setAide(false)}>Compris</button></Modal>}
     </div>
   );
 }

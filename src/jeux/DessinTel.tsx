@@ -1,6 +1,7 @@
 // DrawBuzz : le dessin, sur le téléphone de l'artiste (`DessinTel`) et sur le grand écran (`Toile`).
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { FluxTel, Msg, PubQ, PubRoom, Trait } from '../net/protocol';
+import { useEssais, VerdictEssai, type Avis } from './PopTel';
 
 const COULEURS = ['#1b1b1b', '#e03131', '#f08c00', '#ffd43b', '#2f9e44', '#1c7ed6', '#9c36b5', '#8d5524', '#ff8fab', '#868e96'];
 const FOND = '#ffffff';
@@ -70,7 +71,7 @@ export function comparer(l: readonly Trait[], longueurs: number[]): { traits: Tr
   return { traits, manque: longueurs.flatMap((n, i) => (traits[i]?.p.length === n ? [] : [i])).slice(0, 60) };
 }
 
-interface Props { q: PubQ; d: NonNullable<PubQ['dessin']>; me: string; joueurs: PubRoom['players']; redemande: { id: string; l: number[] } | null; send: (m: Msg) => void }
+interface Props { q: PubQ; d: NonNullable<PubQ['dessin']>; me: string; joueurs: PubRoom['players']; redemande: { id: string; l: number[] } | null; avis: Avis | null; send: (m: Msg) => void }
 
 export function DessinTel(p: Props) {
   const { d, me, joueurs, q, send } = p;
@@ -86,11 +87,27 @@ export function DessinTel(p: Props) {
       </div>
     </div>}
   </>;
+  if (d.ecrit) return <Reponse {...p} trouves={d.ecrit} />;
   if (d.parole === me) return <div className="tel-fait pop"><div className="big-emoji">🗣️</div>À toi ! Dis ta réponse à voix haute.</div>;
   const bloque = d.bloques.includes(me);
   return <>
     <button className="btn btn-primary tel-buzz" disabled={!!d.parole || bloque} onPointerDown={() => { navigator.vibrate?.(40); flux({ k: 'buzz' }); }}>{bloque ? 'Raté…' : parle ? `${parle.emoji} ${parle.name}` : "J'ai trouvé !"}</button>
     <p className="muted">{bloque ? 'Tu pourras buzzer à nouveau dans quelques secondes.' : 'Regarde le dessin sur le grand écran.'}</p>
+  </>;
+}
+
+/** Réponse écrite : autant d'essais qu'on veut, pendant que le dessin avance */
+function Reponse({ q, me, avis, send, trouves }: Props & { trouves: { pid: string; pts: number }[] }) {
+  const [t, setT] = useState('');
+  const gain = trouves.find((x) => x.pid === me);
+  const { dernier, jouer } = useEssais({ id: q.id, me, avis, actif: !gain, send });
+  if (gain) return <div className="tel-fait pop">✅ +{gain.pts}<small>Trouvé ! Ne dis rien, les autres cherchent encore.</small></div>;
+  return <>
+    <form className="tel-saisie" onSubmit={(e) => { e.preventDefault(); if (jouer(t)) setT(''); }}>
+      <input className="input input-big" value={t} maxLength={60} autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="send" placeholder="C'est quoi ?" aria-label="Ta réponse" onChange={(e) => setT(e.target.value)} />
+      <button className="btn btn-primary btn-big" disabled={!t.trim()} onPointerDown={(e) => e.preventDefault()}>Envoyer</button>
+    </form>
+    {dernier ? <VerdictEssai key={dernier.n} x={dernier} /> : <p className="muted">Regarde le grand écran. Autant d'essais que tu veux, plus tu es rapide, plus tu gagnes.</p>}
   </>;
 }
 

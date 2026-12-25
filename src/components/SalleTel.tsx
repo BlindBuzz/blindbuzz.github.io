@@ -34,7 +34,7 @@ export function SalleTel({ salle, me, prive, redemande, avis, net, send, onQuitt
             {!INTEGRE && <button className="btn" onClick={onQuitter}>Entrer un autre code</button>}
           </div>
         ) : q?.k === 'pop' && q.pop && dedans ? <PopTel q={q} me={me.pid} avis={avis} meneur={salle.meneur === me.pid} send={send} />
-          : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
+          : q && dedans ? <Question key={q.id} q={q} me={me} prive={prive?.id === q.id && q.pp?.includes(me.pid) ? prive : null} redemande={redemande?.id === q.id ? redemande : null} avis={avis} joueurs={salle.players} meneur={salle.meneur === me.pid} send={send} />
           : (
             <div className="col center">
               <div className="big-emoji pop">{jeu ? jeu.emoji : me.emoji}</div>
@@ -49,7 +49,7 @@ export function SalleTel({ salle, me, prive, redemande, avis, net, send, onQuitt
   );
 }
 
-function Question({ q, me, prive, redemande, joueurs, meneur, send }: { q: PubQ; me: Moi; prive: PriveRecu | null; redemande: Redemande | null; joueurs: PubRoom['players']; meneur: boolean; send: (m: Msg) => void }) {
+function Question({ q, me, prive, redemande, avis, joueurs, meneur, send }: { avis: Avis | null; q: PubQ; me: Moi; prive: PriveRecu | null; redemande: Redemande | null; joueurs: PubRoom['players']; meneur: boolean; send: (m: Msg) => void }) {
   const [rep, setRep] = useState<string | null>(null);
   const recu = q.recu.includes(me.pid);
   const concerne = !q.pour || q.pour.includes(me.pid) || !!prive?.x.options;
@@ -89,7 +89,7 @@ function Question({ q, me, prive, redemande, joueurs, meneur, send }: { q: PubQ;
         {q.k === 'buzz' && <button className="btn btn-primary tel-buzz" onPointerDown={() => repondre('buzz')}>J'ai trouvé !</button>}
       </>}
       {actif && fait && <div className="tel-fait pop">✅ {q.k === 'buzz' ? 'Buzz envoyé, regarde le grand écran' : 'C\'est envoyé'}{q.k !== 'buzz' && total > 1 && <small>{q.recu.length} réponse{q.recu.length > 1 ? 's' : ''} sur {total}</small>}</div>}
-      {q.k === 'dessin' && q.dessin && <DessinTel q={q} d={q.dessin} me={me.pid} joueurs={joueurs} redemande={redemande} send={send} />}
+      {q.k === 'dessin' && q.dessin && <DessinTel q={q} d={q.dessin} me={me.pid} joueurs={joueurs} redemande={redemande} avis={avis} send={send} />}
       {q.suite && meneur && <button className="btn btn-big tel-suite" onClick={() => { navigator.vibrate?.(20); send({ t: 'rep', pid: me.pid, id: q.id, v: appuiSuite(q) }); }}>⏭ {q.suite}</button>}
     </div>
   );

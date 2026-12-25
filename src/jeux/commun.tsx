@@ -18,12 +18,13 @@ export interface JeuDef<O> {
   min: number;
   /** on peut entrer en cours de partie */
   rejoint: boolean;
-  regles: string[];
+  regles: string[] | ((o: O) => string[]);
   defaut: O;
   Options: (p: { o: O; set: (o: O) => void; joueurs: number; c: ContenuJeux }) => ReactNode;
   Partie: (p: PartieProps<O>) => ReactNode;
 }
 
+export const reglesDe = <O,>(x: JeuDef<O>, o: O) => (typeof x.regles === 'function' ? x.regles(o) : x.regles);
 export const nomDe = (l: Joueur[], id: string) => l.find((j) => j.id === id)?.name ?? 'Quelqu\'un';
 export const pts = (n: number) => `${n} point${Math.abs(n) > 1 ? 's' : ''}`;
 const place = (n: number) => (n === 1 ? '1re place' : `${n}e place`);

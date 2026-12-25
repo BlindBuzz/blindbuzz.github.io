@@ -1,8 +1,8 @@
 // Joue en entier Avant ou après, BluffBuzz, DrawBuzz, MimeBuzz, GéoBuzz ou PopBuzz avec 4 téléphones (salle de test). Captures : .tmp/shots/jeux-<jeu>-*.png
-// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop   [--online] (--online = vrai réseau Supabase ; --cloud = en plus, banque privée en ligne avec le code de .tmp/code-buzzik.txt ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
+// Usage : node tests/e2e-jeux.mjs --only=avant|bluff|draw|mime|geo|drapeaux|pop   [--ecrit] [--online] (--ecrit = DrawBuzz en réponse écrite ; --online = vrai réseau Supabase ; --cloud = en plus, banque privée en ligne avec le code de .tmp/code-buzzik.txt ; serveur de dev lancé, depuis PowerShell ; à lancer en parallèle)
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
-const JEU = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? 'bluff', PAGE = JEU === 'drapeaux' ? 'geo' : JEU, CLOUD = process.argv.includes('--cloud'), ONLINE = CLOUD || process.argv.includes('--online'), Q = ONLINE ? '' : '?l=1';
+const JEU = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? 'bluff', PAGE = JEU === 'drapeaux' ? 'geo' : JEU, CLOUD = process.argv.includes('--cloud'), ECRIT = process.argv.includes('--ecrit'), ONLINE = CLOUD || process.argv.includes('--online'), Q = ONLINE ? '' : '?l=1';
 const BASE = 'http://localhost:5230/';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +22,7 @@ const clic = async (p, re, sel = 'button') => {
   await p.waitForFunction((r, s) => [...document.querySelectorAll(s)].some((x) => !x.disabled && new RegExp(r, 'i').test(x.textContent)), { timeout: 12000, polling: 80 }, re, sel).catch(async () => { throw new Error(`${etape} : bouton « ${re} » introuvable. Écran : ${(await texte(p)).slice(0, 500)}`); });
   await p.evaluate((r, s) => [...document.querySelectorAll(s)].find((x) => !x.disabled && new RegExp(r, 'i').test(x.textContent)).click(), re, sel);
 };
-const shot = async (p, nom) => { await p.bringToFront(); await sleep(700); await p.screenshot({ path: `.tmp/shots/jeux-${JEU}-${nom}.png` }); };
+const shot = async (p, nom) => { await p.bringToFront(); await sleep(700); await p.screenshot({ path: `.tmp/shots/jeux-${JEU}${ECRIT ? '-ecrit' : ''}-${nom}.png` }); };
 const verif = (ok, quoi) => { if (!ok) errors.push(`${etape} : ${quoi}`); };
 /** pas de barre de défilement horizontale, et tout tient en hauteur sur le grand écran */
 const tient = async (p, nom) => { const d = await p.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]); verif(d[0] <= 1, `${nom} déborde en largeur de ${d[0]}`); return d[1]; };
@@ -105,7 +105,7 @@ try {
   }
 
   if (JEU === 'draw') {
-    await clic(hote, '^1$', '.seg-btn'); await clic(hote, 'Lancer la partie');
+    await clic(hote, ECRIT ? 'Réponse écrite' : 'Au buzzer', '.seg-btn'); if (ECRIT) await shot(hote, '0-reglages'); await clic(hote, '^1$', '.seg-btn'); await clic(hote, 'Lancer la partie');
     for (let m = 1; m <= 4; m++) {
       etape = `dessin ${m}`; await phase(`Manche ${m} / 4`); await attends(hote, 'choisit son mot');
       const nom = NOMS.find((x) => new RegExp(`${x} choisit`).test('')) ?? (await hote.$eval('.jx-question b', (e) => e.textContent)), A = tels[NOMS.indexOf(nom)], autres = tels.filter((p) => p !== A);
@@ -128,6 +128,26 @@ try {
       if (m === 2) {
         etape = 'écran rechargé en plein dessin'; await hote.reload({ waitUntil: 'domcontentloaded' }); await clic(hote, 'Reprendre la partie'); await voit(hote, '.jx-dessin > canvas');
         await sleep(2500); await hote.bringToFront(); await sleep(1200); const e3 = await encre(hote, '.jx-dessin > canvas'); verif(Math.abs(e1 - e3) < 80, `dessin perdu après rechargement : ${e3} au lieu de ${e1}`); etape = `dessin ${m}`;
+      }
+      if (ECRIT) {
+        const ecrire = async (p, v) => { await p.$eval('.tel-saisie input', (e) => e.select()); await p.type('.tel-saisie input', v); await clic(p, 'Envoyer'); };
+        verif(!(await A.$('.tel-saisie')), "l'artiste peut répondre"); verif(!(await autres[0].$('.tel-buzz')), 'le buzzer est resté');
+        await ecrire(autres[0], 'xylophage'); await attends(autres[0], 'Pas « xylophage »'); await attends(hote, 'xylophage');
+        if (m === 1) { await shot(hote, '3-rate'); await shot(autres[0], '3-tel-rate'); }
+        if (m === 3) { await clic(hote, 'Personne ne trouve'); await attends(hote, "Personne n'a trouvé"); }
+        else {
+          const niv = [0, 0, 2, 4][m % 3 + 1];
+          await ecrire(autres[1], mot); await attends(autres[1], `\\+${10 + niv}`); await attends(hote, `\\+${10 + niv}`);
+          verif(!(await texte(hote)).includes(mot), 'la réponse est visible avant la fin');
+          await sleep(3300); await ecrire(autres[0], mot); await attends(autres[0], '\\+\\d'); const g = Number((await texte(autres[0])).match(/\+(\d+)/)[1]); verif(g < 10 + niv, `le deuxième gagne ${g}`);
+          if (m === 1) { await shot(hote, '3-trouve'); await shot(autres[1], '3-tel-trouve'); verif((await tient(hote, 'réponses')) <= 1, 'les réponses débordent'); }
+          if (m === 2) await clic(hote, 'Montrer la réponse'); else await ecrire(autres[2], mot);
+          await attends(hote, m === 2 ? '2 personnes ont trouvé' : '3 personnes ont trouvé'); await attends(A, `Ton dessin[\\s\\S]*\\+${(m === 2 ? 7 : 10) + niv} points`);
+        }
+        verif((await texte(hote)).includes(mot), "le mot n'est pas révélé");
+        if (m === 1) { await shot(hote, '4-fin'); await shot(A, '4-tel'); await shot(autres[1], '4-tel-gain'); verif((await tient(hote, 'fin')) <= 1, 'la fin déborde'); }
+        await clic(hote, 'Dessin suivant|Voir le podium');
+        continue;
       }
       const buzz = (p) => p.evaluate(() => document.querySelector('.tel-buzz').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
       await autres[0].waitForFunction(() => { const x = document.querySelector('.tel-buzz'); return x && !x.disabled; }, { timeout: 8000 });

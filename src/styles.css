@@ -938,6 +938,7 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .jx-dessin > .jx-toile { height: min(calc(100dvh - 110px), 66vw); width: auto; aspect-ratio: 1; box-shadow: 0 18px 50px rgba(0,0,0,.4); }
 .jx-dessin aside { display: flex; flex-direction: column; align-items: center; gap: 14px; } .jx-indice { font-size: 1.3em; } .jx-indice b { color: var(--gold); }
 .jx-lettres { font-family: Consolas, monospace; font-size: 1.35em; white-space: pre-wrap; } .jx-mot { font-size: 2.3em; font-weight: 800; color: var(--gold); }
+.jx-trouves { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; } .jx-trouves span { padding: 5px 14px; border-radius: 999px; background: rgba(46,204,113,.18); border: 1px solid rgba(46,204,113,.6); font-weight: 650; } .jx-rates-dessin { height: 84px; align-content: flex-start; }
 .jx-parole { display: grid; gap: 6px; justify-items: center; padding: 16px 22px; border-radius: 18px; background: rgba(255,61,127,.22); border: 2px solid var(--accent); } .jx-parole b { font-size: 1.5em; }
 @media (max-width: 800px) { .jx-dessin { grid-template-columns: 1fr; justify-items: center; } .jx-partie { height: auto; } }
 .jx-atelier { display: grid; gap: 10px; width: 100%; justify-items: center; } .jx-atelier .jx-toile { width: min(100%, 52dvh); height: auto; aspect-ratio: 1; }

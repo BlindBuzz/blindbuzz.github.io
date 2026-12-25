@@ -2,6 +2,7 @@
 import { JEUX_APERO } from '../apero/jeux';
 import { JEUX as ONGLETS } from '../components/AppSwitch';
 import { EPREUVES, planEpreuves, TOUTES } from '../game/epreuves';
+import { reglesDe } from '../jeux/commun';
 import { JEUX } from '../jeux/PageJeu';
 import type { GameSettings } from '../types';
 import type { ConfigIntegree, ResumeIntegre } from './protocole';
@@ -45,12 +46,12 @@ function infosTel(c: Extract<ConfigIntegree, { o: Record<string, unknown> }>): I
   const details = {
     avant: () => [s(n('vies'), 'vie'), `${n('temps')} s par réponse`],
     bluff: () => [s(n('manches'), 'manche')],
-    draw: () => [s(n('tours'), 'tour'), `${n('temps')} s par dessin`],
+    draw: () => [s(n('tours'), 'tour'), `${n('temps')} s par dessin`, op.mode === 'ecrit' ? 'Réponse écrite' : 'Au buzzer'],
     mime: () => [s(n('equipes'), 'équipe'), `${n('temps')} s par tour`],
     geo: () => [s(n('nombre'), 'question')],
     pop: () => [`Premier à ${n('but')} points`, `${n('duree')} s par image`],
   }[c.jeu]();
-  return { jeu: x.nom, emoji: x.emoji, titre: x.nom, details, min: x.min, auto: true, regles: x.regles };
+  return { jeu: x.nom, emoji: x.emoji, titre: x.nom, details, min: x.min, auto: true, regles: reglesDe(x, op) };
 }
 
 export const resumeDe = ({ regles: _, ...r }: Infos): ResumeIntegre => r;

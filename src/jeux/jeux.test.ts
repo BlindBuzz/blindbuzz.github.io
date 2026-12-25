@@ -5,7 +5,7 @@ import { reponseValide } from '../room';
 import { distance, fmtKm, lirePoint, pointsCarte, versLat, versLon, versX, versY } from './carte';
 import type { LigneBluff, LignePop } from './contenu';
 import { comparer, recevoirTrait } from './DessinTel';
-import { aide, aTrouve, bilanAvant, bilanCarte, choisirPaire, choixDrapeau, drapeauJuste, ecartReel, equipesDe, habiller, motsDeLaBanque, nbCartes, ordreRevelation, places, pointsBluff, pointsRapidite, preparerVote, reserveAvant } from './logic';
+import { formesDessin, jugerDessin, pointsArtiste, pointsDessin, aide, aTrouve, bilanAvant, bilanCarte, choisirPaire, choixDrapeau, drapeauJuste, ecartReel, equipesDe, habiller, motsDeLaBanque, nbCartes, ordreRevelation, places, pointsBluff, pointsRapidite, preparerVote, reserveAvant } from './logic';
 import { FAMILLES_DRAPEAUX, PAYS } from './pays';
 import { clePop, filtrerPop, formesPop, jugerPop, pointsPop, reservePop, secondes, themeSuivant, THEMES_POP } from './popRegles';
 
@@ -117,6 +117,26 @@ describe('DrawBuzz', () => {
     expect(comparer(l, [6, 4, 2])).toMatchObject({ manque: [1] });
     expect(comparer(l, []).traits).toEqual([]);
     expect(recevoirTrait([], { k: 'trait', i: 0, o: 0, c: 'url(x)', w: 8, p: [1, 1] })).toBeNull();
+  });
+  it('réponse écrite : ce qui passe, ce qui ne passe pas', () => {
+    const f = formesDessin([['gâteau', 'x', 1], ['bateau', 'x', 1], ['chat', 'x', 1]]), j = (mot: string, dit: string, alias?: string[]) => jugerDessin([mot, 'x', 1, alias], dit, f);
+    for (const [m, d] of [['éléphant', 'un elefant'], ['faire du vélo', 'vélo'], ['chat', "c'est un chat"], ['nœud papillon', 'Noeud papillon'], ["gâteau d'anniversaire", 'gateau anniversaire'], ['pop-corn', 'popcorn'], ['Ça', 'ça']]) expect([m, d, j(m, d)]).toEqual([m, d, 'ok']);
+    expect(j('Les Dents de la mer', 'jaws', ['Jaws'])).toBe('ok');
+    expect(j('gâteau', 'bateau')).toBe('non');
+    expect(j('Toy Story 3', 'toy story 2')).toBe('presque');
+    expect(j('feu tricolore', 'feu')).toBe('presque');
+    expect(j('manger une glace', 'glace')).toBe('presque');
+    expect(j('chat', 'maison')).toBe('non');
+    expect(j('chat', '  ')).toBe('non');
+  });
+  it('réponse écrite : plus on est rapide, plus on gagne', () => {
+    expect(pointsDessin(5000, undefined, 90, 1)).toBe(10);
+    expect([0, 3000, 12000, 80000].map((d) => pointsDessin(5000 + d, 5000, 90, 1))).toEqual([9, 8, 5, 1]);
+    expect([1, 2, 3].map((n) => pointsDessin(5000, undefined, 90, n))).toEqual([10, 12, 14]);
+    expect(pointsArtiste(0, 3, 3)).toBe(0);
+    expect(pointsArtiste(3, 3, 1)).toBe(10);
+    expect(pointsArtiste(1, 2, 2)).toBe(7);
+    expect(pointsArtiste(2, 1, 1)).toBe(10);
   });
   it('aide et titres de la banque', () => {
     expect(aide("Tour Eiffel")).toBe('T _ _ _   E _ _ _ _ _');
