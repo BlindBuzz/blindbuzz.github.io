@@ -131,9 +131,12 @@ def main_title(group) -> str:
     return min(count, key=lambda k: (-count[k], len(k)))
 
 
+DEJA = set()  # extraits déjà dans la banque : une nouvelle vidéo ajoute, elle ne remplace pas un son en place
+
+
 def pick_best(group):
     mt = main_title(group)
-    return sorted(group, key=lambda e: (CONF_RANK.get(e.get('confiance'), 3), norm(e['titre']) != mt, -(float(e['revelation']) - float(e['debut']))))[0]
+    return sorted(group, key=lambda e: (f"{e['_video'].name}@{float(e['debut']):g}" not in DEJA, CONF_RANK.get(e.get('confiance'), 3), norm(e['titre']) != mt, -(float(e['revelation']) - float(e['debut']))))[0]
 
 
 _loud = {}
@@ -266,6 +269,7 @@ def main():
     # ---- puis par morceau : un morceau inconnu ou générique = doublon du morceau connu ----
     old_by_src = {(t.get('source') or {}).get('video', '') + f"@{float((t.get('source') or {}).get('at') or 0):g}": t for t in old_real}
     src_of = lambda e: f"{e['_video'].name}@{float(e['debut']):g}"
+    DEJA.update(old_by_src)
     works: dict[str, dict[str, list]] = {}
     for wk, cat, g in groups:
         themes: dict[str, list] = {}

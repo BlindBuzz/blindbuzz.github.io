@@ -94,7 +94,7 @@ export function Curseur({ joueurs, r, c }: JeuProps) {
     <div className="ap-dix">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
       <button key={n} className={`${choix === n ? 'on' : ''} ${phase === 'fin' && n === m.n ? 'bon' : ''}`} disabled={phase === 'fin'} onClick={() => setChoix(n)}>{n}</button>))}</div>
     {phase === 'devine' ? <><p className="ap-regle">Le groupe se met d'accord sur un nombre.</p><Actions><button className="btn btn-big btn-primary" disabled={!choix} onClick={() => { (ecart <= 1 ? sfx.good : sfx.bad)(); setPhase('fin'); }}>Révéler</button></Actions></>
-      : <><p className="ap-regle fort"><Texte noms={[tour.j.name]} r={r} t={ecart === 0 ? 'En plein dans le mille : {A} [distribue 4] !' : ecart === 1 ? 'À un près : personne ne boit.' : ecart <= 3 ? 'Pas tout à fait : tout le monde [boit 1].' : 'Très loin : {A} [boit 2], les autres aussi.'} /></p>
+      : <><p className="ap-regle fort"><Texte noms={[tour.j.name]} r={r} t={ecart === 0 ? 'En plein dans le mille : {A} [distribue 4] !' : ecart === 1 ? 'À 1 près : personne ne boit.' : ecart <= 3 ? 'Pas tout à fait : tout le monde [boit 1].' : 'Très loin : tout le monde [boit 2].'} /></p>
         <Actions><button className="btn btn-big btn-primary" onClick={suite}>Au suivant</button></Actions></>}
   </>;
 }
@@ -132,7 +132,7 @@ export function Films({ joueurs, r, c }: JeuProps) {
   return <>
     <Carte k={f.t} titre="Quel est ce film ?" emoji="🎬" teinte="#3b5bdb">{f.t}{vu && <div className="ap-reponse">{f.r}</div>}</Carte>
     {!vu && tel.tel && <BuzzTel key={f.t} cle={`film:${f.t}`} joueurs={joueurs} tel={tel} onGagne={(j) => { setGagnant(j); setVu(true); }} onPersonne={() => { sfx.found(); setVu(true); }} />}
-    {!vu && !tel.tel && <><p className="ap-regle">Le premier qui trouve le crie.</p><Actions><button className="btn btn-big btn-primary" onClick={() => { sfx.found(); setVu(true); }}>Voir la réponse</button></Actions></>}
+    {!vu && !tel.tel && <><p className="ap-regle">Le premier qui trouve crie la réponse.</p><Actions><button className="btn btn-big btn-primary" onClick={() => { sfx.found(); setVu(true); }}>Voir la réponse</button></Actions></>}
     {vu && !gagnant && <Qui joueurs={joueurs} titre="Qui a trouvé ?" onPick={setGagnant} extra={<button className="btn" onClick={() => setGagnant('personne')}>Personne</button>} />}
     {vu && gagnant && <><p className="ap-regle fort"><Texte r={r} noms={gagnant === 'personne' ? [] : [gagnant.name]} t={gagnant === 'personne' ? 'Personne ? Tout le monde [boit 1].' : '{A} [distribue 2].'} /></p>
       <Actions><button className="btn btn-big btn-primary" onClick={suite}>Film suivant</button></Actions></>}

@@ -85,7 +85,7 @@ export function Jamais({ joueurs, r, c }: JeuProps) {
   if (tel.tel) return <JamaisTel key={p.n} x={p.x} n={p.n} suivant={p.suivant} joueurs={joueurs} tel={tel} r={r} />;
   return <>
     <Carte k={p.n} titre="Je n'ai jamais" emoji="🙈" teinte="#d6336c">{p.x}</Carte>
-    <p className="ap-regle"><Texte t="Ceux qui l'ont déjà fait [boivent 1]. Une seule personne ? Elle raconte." r={r} /></p>
+    <p className="ap-regle"><Texte t="Ceux qui l'ont déjà fait [boivent 1]. S'il n'y a qu'une personne, elle raconte." r={r} /></p>
     <Actions><button className="btn btn-big btn-primary" onClick={p.suivant}>Suivante</button></Actions>
   </>;
 }
@@ -97,7 +97,7 @@ export function QuiDeNous({ joueurs, r, c }: JeuProps) {
   if (tel.tel) return <QuiTel key={p.n} x={p.x} n={p.n} suivant={p.suivant} joueurs={joueurs} tel={tel} r={r} />;
   return <>
     <Carte k={p.n} titre="Qui de nous" emoji="👉" teinte="#4dabf7">{p.x}</Carte>
-    <p className="ap-regle"><Texte t="La personne la plus pointée [boit 2]. Égalité : toutes les personnes à égalité." r={r} /></p>
+    <p className="ap-regle"><Texte t="La personne la plus pointée [boit 2]. En cas d'égalité, elles boivent toutes." r={r} /></p>
     <Actions><Decompte key={p.n} mot="Pointez !" /><button className="btn btn-big btn-primary" onClick={p.suivant}>Suivante</button></Actions>
   </>;
 }
@@ -125,8 +125,8 @@ export function Preferes({ joueurs, r, c }: JeuProps) {
     <p className="ap-regle">
       {!fini ? <>Chacun vote en touchant son camp ({total}/{joueurs.length}).</>
         : mino === -1 ? <Texte t="Égalité parfaite : tout le monde [boit 1]." r={r} />
-          : votes[mino] === 0 ? <Texte t="Unanimité ! Personne ne boit, vous êtes faits pour vous entendre." r={r} />
-            : <Texte t="La minorité [boit 2] et s'explique." r={r} />}
+          : votes[mino] === 0 ? <Texte t="Tout le monde est d'accord : personne ne boit." r={r} />
+            : <Texte t="Le camp le moins nombreux [boit 2] et s'explique." r={r} />}
     </p>
     <Actions><button className="btn btn-big btn-primary" onClick={suivant}>Suivante</button></Actions>
   </>;
@@ -163,8 +163,8 @@ export function Tribunal({ joueurs, r, c }: JeuProps) {
   const verdict = (coupable: boolean) => { (coupable ? sfx.bad : sfx.good)(); setPhase(coupable ? 'coupable' : 'innocent'); };
   const suite = () => { setA(nouvelle()); setPhase('acte'); };
   return <>
-    <Carte k={a.n} titre="Le tribunal est ouvert" emoji="⚖️" teinte="#b08968"><Texte t={`{A}, le parquet t'accuse d'${a.t}.`} noms={noms} r={r} /></Carte>
-    {phase === 'acte' && <><p className="ap-regle"><Texte t="{B} accuse pendant 20 secondes, puis {A} se défend. Inventez tout, soyez de mauvaise foi." noms={noms} r={r} /></p>
+    <Carte k={a.n} titre="Le tribunal est ouvert" emoji="⚖️" teinte="#b08968"><Texte t={`{A}, on t'accuse d'${a.t}.`} noms={noms} r={r} /></Carte>
+    {phase === 'acte' && <><p className="ap-regle"><Texte t="{B} accuse {A} pendant 20 secondes, puis {A} a 20 secondes pour se défendre. Inventez tout !" noms={noms} r={r} /></p>
       <Actions><button className="btn btn-big btn-primary" onClick={() => { sfx.unlock(); setPhase('accuse'); }}>La parole à l'accusation</button></Actions></>}
     {(phase === 'accuse' || phase === 'defend') && <>
       <p className="ap-regle"><Texte t={phase === 'accuse' ? '{B} accuse !' : '{A} se défend !'} noms={noms} r={r} /></p>
@@ -173,7 +173,7 @@ export function Tribunal({ joueurs, r, c }: JeuProps) {
     {phase === 'verdict' && jury.length >= 2 && <JuryTel cle={`jury:${a.n}`} jury={jury} joueurs={joueurs} tel={tel} accuse={accuse.name} onVerdict={verdict} />}
     {phase === 'verdict' && jury.length < 2 && <><p className="ap-regle">Le jury vote à main levée. Égalité : innocent.</p>
       <Actions><button className="btn btn-big btn-bad" onClick={() => verdict(true)}>Coupable</button><button className="btn btn-big btn-good" onClick={() => verdict(false)}>Innocent</button></Actions></>}
-    {(phase === 'coupable' || phase === 'innocent') && <><p className="ap-regle fort"><Texte t={phase === 'coupable' ? 'Coupable ! {A} [boit 3].' : 'Relaxe ! {B} [boit 2] pour accusation abusive.'} noms={noms} r={r} /></p>
+    {(phase === 'coupable' || phase === 'innocent') && <><p className="ap-regle fort"><Texte t={phase === 'coupable' ? 'Coupable ! {A} [boit 3].' : 'Innocent ! {B} [boit 2] pour avoir accusé à tort.'} noms={noms} r={r} /></p>
       <Actions><button className="btn btn-big btn-primary" onClick={suite}>Affaire suivante</button></Actions></>}
   </>;
 }

@@ -108,6 +108,8 @@ export interface GameSettings {
   duelTous?: boolean;
   /** QuizzBuzz : les trois épreuves d'affilée, avec des éliminés à la fin de chacune (sans équipes) */
   tournoi?: boolean;
+  /** Tournoi : points à atteindre au buzz pour être qualifié d'office et ne plus répondre (absent = 9, 0 = sans cap) */
+  capTournoi?: number;
   mode: GameMode;
   /** Le jeu : BlindBuzz (absent ou 'titre') ou TimeBuzz ('annee') */
   target?: GameTarget;

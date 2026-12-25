@@ -56,7 +56,7 @@ export function PreferesTel({ x, n, suivant, joueurs, tel, r }: { x: readonly st
       <i className="ap-ou">ou</i>
     </div>
     {!q.revele ? <><Attente attendus={tel.avec} reps={q.reps} tel={tel} quoi={tel.sans.length ? `Votez sur vos téléphones. ${nomsDe(tel.sans)} : touchez l'écran (${ecran.length}/${tel.sans.length}).` : 'Votez en secret sur vos téléphones.'} /><Reveler reps={q.reps} onClick={q.reveler} passer={suivant} /></>
-      : <><p className="ap-regle"><Texte r={r} t={mino === -1 ? 'Égalité parfaite : tout le monde [boit 1].' : nb[mino] === 0 ? 'Unanimité ! Personne ne boit, vous êtes faits pour vous entendre.' : "La minorité [boit 2] et s'explique."} /></p>
+      : <><p className="ap-regle"><Texte r={r} t={mino === -1 ? 'Égalité parfaite : tout le monde [boit 1].' : nb[mino] === 0 ? "Tout le monde est d'accord : personne ne boit." : "Le camp le moins nombreux [boit 2] et s'explique."} /></p>
         <Actions><button className="btn btn-big btn-primary" onClick={suivant}>Suivante</button></Actions></>}
   </>;
 }

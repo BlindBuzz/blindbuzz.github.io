@@ -106,6 +106,10 @@ export function placesTournoi(k: number, n: number): number {
   return n <= 3 ? n : Math.min(MAX_SUITE, n - Math.floor((n - 2) / 2));
 }
 
+/** Points à atteindre au buzz pour être qualifié d'office (réglage `capTournoi`) */
+export const CAP_TOURNOI = 9;
+export const CAPS = [0, 6, 9, 12, 15, 20];
+
 /** Qui continue à coup sûr, et qui doit jouer un barrage (égalité à la limite) pour les `places` restantes */
 export function classerTournoi(joueurs: { pid: string; score: number }[], places: number): { surs: string[]; barrage: string[]; places: number } {
   const l = [...joueurs].sort((a, b) => b.score - a.score);

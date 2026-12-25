@@ -228,6 +228,37 @@ describe('QuizzBuzz : tournoi', () => {
     expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: [] } }); g.skip(); expect(pub(g).epreuve!.id).toBe('duel'); expect(score('a')).toBeGreaterThan(0);
   });
 
+  it('cap de points : place assurée, plus de buzz, et l\'épreuve s\'arrête quand les places sont prises', async () => {
+    tournoi(['a', 'b', 'c', 'd'], { capTournoi: 3 }, 9);
+    expect(pub(g).tournoi).toMatchObject({ places: 3, cap: 3, qualifies: [] });
+    // niveaux 1, 2, 3, 1, 2, 3… : a = 1 + 2 = 3 points
+    await trouve('a'); expect(pub(g).tournoi!.qualifies).toEqual([]); g.skip(); await trouve('a');
+    expect(pub(g).tournoi!.qualifies).toEqual(['a']); g.skip(); await jusqua(g, 'listen');
+    parler({ t: 'buzz', pid: 'a' }); expect(pub(g).phase).toBe('listen'); // a ne buzze plus
+    // tous les autres se trompent : la question s'arrête sans attendre a
+    for (const x of ['b', 'c', 'd']) { parler({ t: 'buzz', pid: x }); g.judge(x, false); }
+    expect(pub(g).phase).toBe('reveal'); g.skip();
+    presents = ['b', 'c', 'd']; await avancer(50_000); // a pose son téléphone : sa place reste gagnée
+    while (pub(g).phase !== 'intro') g.skip();
+    g.adjust('b', 3); expect(pub(g).tournoi!.qualifies).toEqual(['a', 'b']);
+    await trouve('c'); g.adjust('c', 3); expect(pub(g).idx).toBeLessThan(8); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: ['d'], barrage: undefined } });
+    g.skip(); expect(pub(g)).toMatchObject({ epreuve: { id: 'suite' } }); expect(pub(g).tournoi).toMatchObject({ enCourse: ['a', 'b', 'c'], cap: undefined, qualifies: undefined });
+  });
+
+  it('cap : 9 par défaut, 0 = sans cap ; les places restantes vont aux meilleurs scores ; un départ n\'enlève pas une place gagnée', async () => {
+    tournoi(['a', 'b', 'c', 'd'], { capTournoi: undefined }, 3); expect(pub(g).tournoi!.cap).toBe(9); g.destroy();
+    tournoi(['a', 'b', 'c', 'd'], { capTournoi: 0 }, 3); expect(pub(g).tournoi!.cap).toBeUndefined(); g.adjust('a', 50); await trouve('a'); g.destroy();
+    tournoi(['a', 'b', 'c', 'd'], { capTournoi: 9 }, 2);
+    g.adjust('a', 9); g.adjust('b', 4); g.adjust('c', 2); await trouve('b'); g.skip(); await jusqua(g, 'listen'); g.skip(); g.skip();
+    expect(pub(g).tournoi).toMatchObject({ sortis: ['d'] }); g.destroy();
+    tournoi(['a', 'b', 'c', 'd', 'e', 'f'], { capTournoi: 9 }, 4); expect(pub(g).tournoi!.places).toBe(4);
+    for (const x of ['a', 'b', 'c']) g.adjust(x, 9);
+    g.kick('d'); g.kick('e'); presents = ['a', 'b', 'c', 'f']; expect(pub(g).tournoi!.places).toBe(3);
+    await trouve('f'); g.adjust('f', 9); g.skip();
+    expect(pub(g)).toMatchObject({ phase: 'verdict', tournoi: { sortis: [], barrage: undefined } });
+  });
+
   it('seul en salle : pas de tournoi ; les autres partent : la dernière personne gagne', async () => {
     tournoi(['a']); expect(pub(g).phase).toBe('lobby'); g.destroy();
     tournoi(['a', 'b', 'c', 'd']); await jusqua(g, 'listen');

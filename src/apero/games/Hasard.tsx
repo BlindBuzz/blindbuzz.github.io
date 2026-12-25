@@ -51,7 +51,7 @@ export function Debout({ joueurs, r, c }: JeuProps) {
     {info ? <><p className="ap-regle fort"><Texte t={info.t} noms={info.noms} r={r} /></p><Actions><button className="btn btn-big btn-primary" onClick={suivant}>Continuer</button></Actions></>
       : ep.k === 'soin' ? <Actions><button className="btn btn-big btn-good" onClick={() => soigner(ids[0])}>Merci !</button></Actions>
         : ep.k === 'sort' ? <Actions><button className="btn btn-big btn-bad" onClick={() => perdre(ids[0])}>Aïe</button></Actions>
-          : ep.k === 'solo' && !cible ? <><p className="ap-regle"><Texte t="Réussi : {A} retire une vie à quelqu'un. Raté : {A} la perd." noms={[jr(ids[0]).name]} r={r} /></p>
+          : ep.k === 'solo' && !cible ? <><p className="ap-regle"><Texte t="Si {A} réussit, quelqu'un d'autre perd une vie, au choix. Sinon, c'est {A}." noms={[jr(ids[0]).name]} r={r} /></p>
             <Actions><button className="btn btn-big btn-good" onClick={() => { sfx.good(); setCible(true); }}>Réussi</button><button className="btn btn-big btn-bad" onClick={() => perdre(ids[0])}>Raté</button></Actions></>
             : <Qui joueurs={ep.k === 'duel' ? ids.map(jr) : ep.k === 'solo' ? enVie.filter((j) => j.id !== ids[0]) : enVie} titre={ep.k === 'solo' ? 'À qui retires-tu une vie ?' : 'Qui a perdu ?'} onPick={(j) => perdre(j.id)} />}
     <div className="center"><button className="btn btn-sm btn-ghost" onClick={() => { if (confirm('Arrêter cette partie ?')) { setInfo(null); garder(null); } }}>Arrêter la partie</button></div>
@@ -107,7 +107,7 @@ export function PlusMoins({ joueurs, r }: JeuProps) {
   return <>
     <Tour j={tour.j}>, la prochaine carte sera…</Tour>
     <CarteJouer c={x} k={p.i} />
-    <p className="ap-regle" style={{ minHeight: '2.6em' }}>{mes ? <Texte t={mes.t} noms={[mes.nom]} r={r} /> : <>L'as est la carte la plus forte. Plus la série est longue, plus la chute fait mal.</>}</p>
+    <p className="ap-regle" style={{ minHeight: '2.6em' }}>{mes ? <Texte t={mes.t} noms={[mes.nom]} r={r} /> : <>L'as est la carte la plus forte. Plus tu enchaînes, plus tu bois si tu te trompes.</>}</p>
     <Actions><button className="btn btn-big btn-primary" onClick={() => parier(true)}>▲ Plus haute</button><button className="btn btn-big btn-primary" onClick={() => parier(false)}>▼ Plus basse</button>
       {serie >= 3 && <button className="btn btn-big btn-good" onClick={passer}>Passer la main</button>}</Actions>
     <p className="muted small center">Série de {tour.j.name} : {serie}{serie < 3 ? ' (on peut passer à partir de 3)' : ''}</p>

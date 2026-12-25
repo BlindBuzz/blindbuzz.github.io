@@ -1,3 +1,4 @@
+import { CAP_TOURNOI } from '../game/epreuves';
 import { TEAMS } from '../game/rules';
 import { INTEGRE } from '../integre/etat';
 import { DEFAULT_SETTINGS, isQuizz, isTime, MODE_LISTEN, type GameSettings, type TypedScoring } from '../types';
@@ -64,6 +65,7 @@ export function SettingsForm({ value, onChange }: { value: GameSettings; onChang
           <div className="grid-3">
             <Num label="4 à la suite : temps par joueur" value={s.tempsSuite ?? 60} onChange={(v) => set({ tempsSuite: v })} min={20} max={120} step={10} unit=" s" />
             <Num label="Face à face : questions" value={s.duelQuestions ?? 8} onChange={(v) => set({ duelQuestions: v })} min={2} max={20} />
+            {s.tournoi && <Num label="Tournoi : qualifié d'office au buzz à" value={s.capTournoi ?? CAP_TOURNOI} onChange={(v) => set({ capTournoi: v })} min={0} max={50} unit={(s.capTournoi ?? CAP_TOURNOI) ? ' pts' : ' (sans cap)'} />}
           </div>
           {!s.tournoi && <label className="check"><input type="checkbox" checked={!!s.duelTous} onChange={(e) => set({ duelTous: e.target.checked })} /> ⚔️ Tout le monde joue le face à face (sinon, seulement les deux meilleurs scores)</label>}
         </>

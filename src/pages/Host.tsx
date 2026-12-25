@@ -19,7 +19,7 @@ import { envoyer } from '../integre/pont';
 import { room, useRoom } from '../room';
 import { SalleAilleurs } from '../components/Salle';
 import { getSoiree, resetSoiree } from '../soiree';
-import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, QuestionLue, VerdictTournoi } from '../components/Epreuves';
+import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, qualifie, QuestionLue, VerdictTournoi } from '../components/Epreuves';
 import { EPREUVES, planEpreuves, TOUTES } from '../game/epreuves';
 import { getTest, rememberSettings, saveTest, listTests } from '../storage';
 import { reportTrack } from '../cloud';
@@ -262,7 +262,7 @@ export function Stage({ game }: { game: HostGame }) {
         <div className="logo">{pub.target === 'annee' ? 'Time' : pub.target === 'culture' ? 'Quizz' : 'Blind'}<b>Buzz</b></div>
         <div className="stage-title">{pub.title}</div>
         {inGame && pub.epreuve && pub.epreuve.n > 1 && <div className="stage-count">{EPREUVES[pub.epreuve.id].emoji} {EPREUVES[pub.epreuve.id].nom}</div>}
-        {inGame && pub.tournoi && <div className="stage-count">🏆 {pub.tournoi.barrage ? 'Barrage' : `${pub.tournoi.enCourse.length} en course`}</div>}
+        {inGame && pub.tournoi && <div className="stage-count">🏆 {pub.tournoi.barrage ? 'Barrage' : pub.tournoi.qualifies?.length ? `${pub.tournoi.qualifies.length} / ${pub.tournoi.places} places prises` : `${pub.tournoi.enCourse.length} en course`}</div>}
         {inGame && !['epreuve', 'grille', 'serie', 'bilan', 'verdict'].includes(pub.phase) && !pub.tournoi?.barrage && !(pub.epreuve?.id === 'suite') && <div className="stage-count">{pub.target ? 'Question' : 'Musique'} <b>{pub.idx + 1}</b>{pub.total ? ` / ${pub.total}` : ''}</div>}
         {!INTEGRE && <button className="btn btn-sm" onClick={() => setShowRemote(true)}>📱 Télécommande</button>}
         <div className="stage-pin" title={INTEGRE ? undefined : joinUrl}>
@@ -300,9 +300,10 @@ export function Stage({ game }: { game: HostGame }) {
         <footer className="stage-foot">
           <div className="strip">
             {pub.players.map((p) => (
-              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid) || (!!pub.duel && !pub.duel.includes(p.pid)) || horsCourse(pub, p.pid)} color={teamColor(p.team)}
+              <PlayerChip key={p.pid} emoji={p.emoji} name={p.name} score={p.score} dim={!p.on || pub.blocked.includes(p.pid) || (!!pub.duel && !pub.duel.includes(p.pid)) || horsCourse(pub, p.pid) || qualifie(pub, p.pid)} color={teamColor(p.team)}
                 hot={pub.found.some((f) => f.pid === p.pid) || pub.buzzer?.pid === p.pid || (pub.grille ?? pub.serie)?.pid === p.pid}>
                 {horsCourse(pub, p.pid) && <span title="Hors course">👋</span>}
+                {qualifie(pub, p.pid) && <span title="Place assurée">🎯</span>}
                 {pub.blocked.includes(p.pid) && <span title="Bloqué pour cette manche">🔒</span>}
                 {pub.mode === 'ecrit' && pub.phase === 'listen' && (pub.target === 'annee' ? pub.answered?.includes(p.pid) : pub.found.some((f) => f.pid === p.pid)) && <span>✅</span>}
               </PlayerChip>
@@ -362,7 +363,7 @@ function Lobby({ pub, joinUrl, game }: { pub: PubState; joinUrl: string; game: H
           {pub.target === 'annee'
             ? <><b>⏱️ TimeBuzz : trouve l'année !</b><span>L'œuvre est affichée. Tape l'année de sortie sur ton téléphone (une seule réponse !). Plus tu es proche, plus tu marques (jusqu'à {pub.rules.maxPoints} pts).</span></>
             : pub.target === 'culture'
-            ? <><b>{pub.tournoi ? '🏆 Tournoi QuizzBuzz' : '🧠 QuizzBuzz'}</b>{pub.tournoi && <span>À la fin de chaque épreuve, les derniers sortent. Les deux meilleurs jouent la finale.</span>}{planEpreuves(pub.tournoi ? TOUTES : game.settings.epreuves, !!game.test.infinite).map((e) => <span key={e}><b>{EPREUVES[e].emoji} {EPREUVES[e].nom}</b> : {EPREUVES[e].regle}</span>)}</>
+            ? <><b>{pub.tournoi ? '🏆 Tournoi QuizzBuzz' : '🧠 QuizzBuzz'}</b>{pub.tournoi && <span>À la fin de chaque épreuve, les derniers sortent. Les deux meilleurs jouent la finale.{pub.tournoi.cap ? ` Au buzz, à ${pub.tournoi.cap} points, on est qualifié d'office et on ne buzze plus.` : ''}</span>}{planEpreuves(pub.tournoi ? TOUTES : game.settings.epreuves, !!game.test.infinite).map((e) => <span key={e}><b>{EPREUVES[e].emoji} {EPREUVES[e].nom}</b> : {EPREUVES[e].regle}</span>)}</>
             : pub.mode === 'buzzer'
             ? <><b>🔴 Mode buzzer</b><span>Le premier qui buzze répond à voix haute. Bonne réponse : +{pub.rules.pointsRight} pts. Mauvaise : bloqué pour la musique.</span></>
             : <><b>⌨️ Réponse écrite</b><span>Tape le nom du film, de la série, du jeu… sur ton téléphone. Tous ceux qui trouvent marquent{pub.rules.typedScoring === 'fixe' ? '' : ', les plus rapides marquent plus'}.</span></>}
@@ -573,6 +574,7 @@ function Reveal({ pub, onReport }: { pub: PubState; onReport?: () => void }) {
       <div className="reveal-who slide-up">
         {winners.length === 0 && <span className="nobody">{pub.target === 'annee' ? "😶 Personne n'était assez proche" : "😶 Personne n'a trouvé"}</span>}
         {pub.mode === 'buzzer' && winners[0] && <span className="winner">🎉 {winners[0].p?.emoji} <b>{winners[0].p?.name}</b> a trouvé ! <b>+{winners[0].pts}</b></span>}
+        {pub.mode === 'buzzer' && winners[0] && qualifie(pub, winners[0].pid) && <span className="winner qz-qualif pop">🎯 {pub.tournoi!.cap} points : place assurée pour la suite !</span>}
         {pub.mode === 'ecrit' && pub.target !== 'annee' && winners.length > 0 && (
           <div className="found-list">
             {winners.map((w, i) => <span key={w.pid} className="found">{i + 1}. {w.p?.emoji} {w.p?.name} <b>+{w.pts}</b></span>)}
@@ -616,10 +618,10 @@ function Scores({ pub, title = 'Classement' }: { pub: PubState; title?: string }
   return (
     <div className={`scores ${pub.teams ? 'with-teams' : ''}`}>
       <h1 className="slide-in">{title}</h1>
-      {pub.tournoi && pub.tournoi.places < pub.tournoi.enCourse.length && <p className="muted center">{pub.tournoi.places > 1 ? `Les ${pub.tournoi.places} premiers scores continuent` : 'Le meilleur score gagne le tournoi'} · zone rouge en dessous</p>}
+      {pub.tournoi && pub.tournoi.places < pub.tournoi.enCourse.length && <p className="muted center">{pub.tournoi.places > 1 ? `Les ${pub.tournoi.places} premiers scores continuent` : 'Le meilleur score gagne le tournoi'} · zone rouge en dessous{pub.tournoi.cap ? ` · 🎯 ${pub.tournoi.cap} points = place assurée` : ''}</p>}
       {pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}
       <div className="score-bars" ref={list}>
-        {rows.map((r, i) => <ScoreLine key={r.p.pid} r={r} i={i} max={max} settled={settled} teams={pub.teams} etat={horsCourse(pub, r.p.pid) ? 'hors' : enDanger(pub, r.p) ? 'danger' : ''} />)}
+        {rows.map((r, i) => <ScoreLine key={r.p.pid} r={r} i={i} max={max} settled={settled} teams={pub.teams} etat={horsCourse(pub, r.p.pid) ? 'hors' : enDanger(pub, r.p) ? 'danger' : qualifie(pub, r.p.pid) ? 'qualifie' : ''} />)}
       </div>
     </div>
   );
@@ -632,7 +634,7 @@ function ScoreLine({ r, i, max, settled, teams, etat }: { r: StandingRow<PubPlay
     <div className={`score-row has-arrow stagger-fade ${etat}`} data-flip={p.pid} style={cssVars({ '--i': i })}>
       <span className="score-rank">{settled ? p.rank : r.prevRank ?? p.rank}</span>
       <span className="score-e">{p.emoji}</span>
-      <span className="score-name" style={teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{p.name}</span>
+      <span className="score-name" style={teams ? { color: TEAMS[p.team ?? 0].color } : undefined}>{etat === 'qualifie' && '🎯 '}{p.name}</span>
       <div className="score-bar"><div style={{ width: `${w}%`, background: teams ? TEAMS[p.team ?? 0].color : undefined }} /></div>
       <b className="score-pts"><CountUp value={p.score} from={r.prevScore ?? 0} ms={900} /></b>
       {settled ? <RankArrow delta={r.delta} /> : <span className="rank-arrow" />}

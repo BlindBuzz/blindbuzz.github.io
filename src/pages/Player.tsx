@@ -8,7 +8,7 @@ import { fmtYear, parseYear, scaled, TEAMS } from '../game/rules';
 import { SalleTel, type PriveRecu, type Redemande } from '../components/SalleTel';
 import { INTEGRE } from '../integre/etat';
 import type { Avis } from '../jeux/PopTel';
-import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, QuestionLue, VerdictTournoi } from '../components/Epreuves';
+import { AnnonceEpreuve, Bilan, Dernier, enDanger, Grille, horsCourse, Marches, Nom, placeTournoi, PointsDuel, qualifie, QuestionLue, VerdictTournoi } from '../components/Epreuves';
 import { REACTIONS, type Card, type Msg, type PubRoom, type PubState, type Verdict } from '../net/protocol';
 import { openTransport, type NetStatus, type Transport } from '../net/transport';
 import { uid } from '../storage';
@@ -302,14 +302,14 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
                 ))}
               </div>
             )}
-            <div className="mode-tip">{pub.tournoi ? '🏆 Tournoi QuizzBuzz : trois épreuves, et les derniers sortent à la fin de chacune. Ton téléphone est ton buzzer.' : pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : des questions de culture générale, avec ton téléphone comme buzzer. Les règles de chaque épreuve arrivent sur le grand écran.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
+            <div className="mode-tip">{pub.tournoi ? '🏆 Tournoi QuizzBuzz : trois épreuves, et les derniers sortent à la fin de chacune. Ton téléphone est ton buzzer.' + (pub.tournoi.cap ? ` Au buzz, à ${pub.tournoi.cap} points, ta place est assurée et tu ne buzzes plus.` : '') : pub.target === 'annee' ? "⏱️ TimeBuzz : l'œuvre s'affiche, tape l'année de sa sortie (une seule réponse). Plus tu es proche, plus tu marques !" : pub.target === 'culture' ? '🧠 QuizzBuzz : des questions de culture générale, avec ton téléphone comme buzzer. Les règles de chaque épreuve arrivent sur le grand écran.' : pub.mode === 'buzzer' ? '🔴 Mode buzzer : buzze dès que tu reconnais la musique, puis réponds à voix haute.' : '⌨️ Réponse écrite : tape le nom du film, de la série, du jeu… le plus vite possible.'}</div>
           </div>
         )}
         {(pub.hint || pub.diff) && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid) && <div className="hint-row"><HintPill key={pub.idx} hint={pub.hint} diff={pub.diff} theme={pub.question} pts={pub.target === 'culture' && !pub.tournoi?.barrage ? pub.rules.pointsRight : undefined} small /></div>}
         {pub.phase === 'intro' && (
           <div className="col center">
             <div className="intro-num small-num drop-big">{pub.idx + 1}</div>
-            {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">Prépare-toi…</p>}
+            {pub.special ? <SpecialBanner kind={pub.special} pub={pub} small /> : <p className="muted">{qualifie(pub, me.pid) ? '🎯 Ta place est assurée, regarde les autres.' : 'Prépare-toi…'}</p>}
           </div>
         )}
         {pub.question?.text && !(pub.phase === 'buzz' && pub.buzzer?.pid === me.pid && (answer || pub.buzzer.stage === 'judge')) && <div className="qz-tel">{pub.question.text}</div>}
@@ -331,7 +331,8 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
           <div className="special-row"><SpecialBadge kind={pub.special} /></div>
         )}
         {pub.duel && !pub.duel.includes(me.pid) && pub.phase === 'listen' && <div className="col center"><h2>{pub.duel.map((pid, i) => <span key={pid}>{i > 0 && ' contre '}<Nom p={pub.players.find((p) => p.pid === pid)} /></span>)}</h2><p className="muted">Tu regardes ce {pub.tournoi?.barrage ? 'barrage' : 'face à face'}. Ne souffle pas 🤫</p></div>}
-        {pub.mode === 'buzzer' && (pub.phase === 'buzz' || (pub.phase === 'listen' && (!pub.duel || pub.duel.includes(me.pid)))) && (
+        {pub.phase === 'listen' && qualifie(pub, me.pid) && <div className="col center qz-place"><div className="big-emoji pop">🎯</div><h2>Ta place est assurée !</h2><p className="muted">Tu as atteint les {pub.tournoi!.cap} points : tu ne buzzes plus jusqu'à la prochaine épreuve. Ne souffle pas 🤫</p></div>}
+        {pub.mode === 'buzzer' && (pub.phase === 'buzz' || (pub.phase === 'listen' && !qualifie(pub, me.pid) && (!pub.duel || pub.duel.includes(me.pid)))) && (
           <BuzzerPad pub={pub} me={me} offset={offset} sent={buzzSent}
             answer={answer && answer.round === roundKey ? answer.card : null}
             onBuzz={() => { setBuzzSent(Date.now()); navigator.vibrate?.(60); send({ t: 'buzz', pid: me.pid }); }}
@@ -359,8 +360,9 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
           <div className="col center">
             {myFound && <Burst fixed x="50%" y="30%" count={34} spread={170} emojis={['⭐', '✨', '🎉', pub.target === 'culture' ? '🧠' : '🎶']} />}
             {pub.target === 'annee' ? <YearMine pub={pub} me={me.pid} /> : (
-            <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pt${myFound.pts > 1 ? 's' : ''}` : pub.blocked.includes(me.pid) ? '❌ Raté' : pub.duel && !pub.duel.includes(me.pid) ? '👀 La réponse' : '😶 Pas trouvé'}</div>
+            <div className={`my-result ${myFound ? 'good fx-good' : pub.blocked.includes(me.pid) ? 'bad fx-bad' : 'bad pop'}`}>{myFound ? `✅ +${myFound.pts} pt${myFound.pts > 1 ? 's' : ''}` : pub.blocked.includes(me.pid) ? '❌ Raté' : qualifie(pub, me.pid) || (pub.duel && !pub.duel.includes(me.pid)) ? '👀 La réponse' : '😶 Pas trouvé'}</div>
             )}
+            {myFound && qualifie(pub, me.pid) && <p className="qz-role">🎯 {pub.tournoi!.cap} points : ta place est assurée pour la suite !</p>}
             <CardView card={pub.card} yearBig={pub.target === 'annee'} />
             {pub.encore && (
               pub.encore.on
@@ -376,7 +378,7 @@ export function Controller({ pin, local, me, onMe, onKicked, onFini, onQuitter }
           </div>
         )}
         {pub.phase === 'scores' && mine && (
-          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} point{mine.score > 1 ? 's' : ''}</p>{pub.tournoi && (horsCourse(pub, me.pid) ? <p className="muted">👀 Hors course</p> : enDanger(pub, mine) ? <p className="qz-role">🔥 Zone rouge : seuls les {pub.tournoi.places} premiers scores continuent.</p> : null)}{pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}</div>
+          <div className="col center"><div className="big-rank pop">{mine.rank}<sup>{mine.rank === 1 ? 'er' : 'e'}</sup></div><p>{mine.score} point{mine.score > 1 ? 's' : ''}</p>{pub.tournoi && (horsCourse(pub, me.pid) ? <p className="muted">👀 Hors course</p> : enDanger(pub, mine) ? <p className="qz-role">🔥 Zone rouge : seuls les {pub.tournoi.places} premiers scores continuent.</p> : qualifie(pub, me.pid) ? <p className="qz-role">🎯 Ta place est assurée.</p> : null)}{pub.teams > 0 && <TeamBars players={pub.players} teams={pub.teams} />}</div>
         )}
         {pub.phase === 'end' && mine && (
           <div className="col center">

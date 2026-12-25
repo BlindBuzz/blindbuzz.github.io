@@ -72,7 +72,7 @@ export function Encheres({ joueurs, r, c }: JeuProps) {
   return <>
     <div className="ap-tour"><b className="ap-nom">{m.duo[0].name}</b> contre <b className="ap-nom">{m.duo[1].name}</b></div>
     <Carte k={m.n} titre="Les enchères" emoji="📣" teinte="#f59f00">« Je peux citer <b className="ap-dose">{mise}</b> {m.t}. »</Carte>
-    {!oseur && <><p className="ap-regle">Chacun surenchérit. Quand quelqu'un dit « prouve-le ! », touchez la personne qui doit le faire.</p>
+    {!oseur && <><p className="ap-regle">Chacun son tour, annoncez plus que l'autre. Quand quelqu'un dit « prouve-le ! », touchez la personne qui doit le faire.</p>
       <Actions><button className="btn btn-big" disabled={mise <= 1} onClick={() => setMise(mise - 1)}>−1</button><button className="btn btn-big btn-primary" onClick={() => { sfx.tick(); setMise(mise + 1); }}>+1 : je surenchéris</button></Actions>
       <Qui joueurs={m.duo} titre="Qui doit le prouver ?" onPick={(j) => { sfx.unlock(); setOseur(j); }} />
       <Actions><button className="btn btn-sm" onClick={suite}>Autre sujet</button></Actions></>}

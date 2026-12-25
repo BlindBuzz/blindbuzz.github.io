@@ -86,7 +86,7 @@ export function nomPartie(quizz: Quizz, themes: string[]): string {
 
 // ---------- réglages et choix, à part de ceux de BlindBuzz ----------
 const CLE = 'buzzik.quizz.reglages';
-export const REGLAGES_QUIZZ: GameSettings = { ...DEFAULT_SETTINGS, target: 'culture', mode: 'buzzer', listenTime: 20, revealTime: 7, answerTime: 8, pointsWrong: 0, specials: false, finalTriple: false, scoresEvery: 10, epreuves: ['buzz', 'suite', 'duel'], duelQuestions: 8, tempsSuite: 60, duelTous: false, tournoi: false };
+export const REGLAGES_QUIZZ: GameSettings = { ...DEFAULT_SETTINGS, target: 'culture', mode: 'buzzer', listenTime: 20, revealTime: 7, answerTime: 8, pointsWrong: 0, specials: false, finalTriple: false, scoresEvery: 10, epreuves: ['buzz', 'suite', 'duel'], duelQuestions: 8, tempsSuite: 60, duelTous: false, tournoi: false, capTournoi: 9 };
 export function lireReglagesQuizz(): GameSettings {
   try { return { ...REGLAGES_QUIZZ, ...JSON.parse(localStorage.getItem(CLE) || '{}'), target: 'culture', mode: 'buzzer' }; } catch { return REGLAGES_QUIZZ; }
 }

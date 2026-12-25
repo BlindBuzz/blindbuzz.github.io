@@ -67,7 +67,7 @@ try {
 
   await jouer('qui'); await tous((p) => clic(p, 'Bruno', '.tel-choix button')); await attends(hote, 'Bruno\\s*3'); await shot(hote, '3-qui');
   await jouer('preferes'); await clic(A, '', '.tel-choix button:first-child'); await shot(B, '4-preferes-tel'); await clic(B, '', '.tel-choix button:first-child'); await clic(C, '', '.tel-choix button:last-child');
-  await attends(hote, 'minorité'); await attends(hote, 'Chloé'); await shot(hote, '4-preferes');
+  await attends(hote, 'moins nombreux'); await attends(hote, 'Chloé'); await shot(hote, '4-preferes');
 
   await jouer('intrus'); await clic(hote, 'Distribuer'); await attends(hote, 'Tour 1'); await tous((p) => attends(p, 'Touche pour voir'));
   await shot(hote, '5-intrus'); await tous((p) => clic(p, 'Touche pour voir', '.tel-prive')); await shot(A, '5-intrus-tel');

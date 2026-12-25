@@ -6,6 +6,7 @@ const BASE = 'http://localhost:5230/';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync('.tmp/shots', { recursive: true });
+const CAP = process.argv.includes('--cap'); // --cap : seulement l'épreuve du buzz avec un cap de 6 points
 const errors = []; let etape = '';
 const b = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
 const surveille = (p, nom) => {
@@ -30,6 +31,8 @@ try {
   await hote.goto(`${BASE}#/quizz`, { waitUntil: 'domcontentloaded', timeout: 60000 }); await voit(hote, '.qz-theme', 60000);
   await clic(hote, 'Tournoi', '.seg-btn'); await clic(hote, '^10$', '.seg-btn'); await clic(hote, 'Histoire de France', '.qz-theme');
   verif((await hote.$$('.qz-epreuve.on')).length === 3, 'le tournoi joue les trois épreuves'); await shot(hote, '01-accueil');
+  verif(await hote.evaluate(() => /9 pts/.test(document.querySelector('.qz-cap .seg-btn.on')?.textContent ?? '')), 'cap de 9 points par défaut');
+  if (CAP) await clic(hote, 'Sans cap', '.qz-cap .seg-btn').then(() => clic(hote, '6 pts', '.qz-cap .seg-btn'));
   await clic(hote, 'Jouer', '.qz-barre button'); await attends(hote, 'Options de la partie'); verif(!/équipes/i.test(await texte(hote)), 'pas d\'équipes en tournoi'); await shot(hote, '02-options');
   await hote.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Mode test')).querySelector('input').click());
   await clic(hote, 'Ouvrir la salle'); await voit(hote, '.lobby-pin b');
@@ -46,6 +49,15 @@ try {
   await shot(hote, '03-salle'); await clic(hote, 'Lancer le tournoi');
 
   etape = 'buzz'; await attends(hote, '4 en course : les 3 meilleurs'); await shot(hote, '04-annonce'); await shot(A, '04-annonce-tel');
+  if (CAP) {
+    etape = 'cap'; await attends(A, '6 points, tu es qualifié');
+    const place = () => A.evaluate(() => /place est assurée/.test(document.body.innerText));
+    for (let i = 0; i < 6 && !(await place()); i++) { await trouve(A); await sleep(300); if (await place()) break; await clic(hote, 'Suivant'); }
+    await attends(hote, 'place assurée pour la suite'); await shot(hote, '20-cap'); await shot(A, '20-cap-tel');
+    await clic(hote, 'Suivant'); await voit(B, '.phase-listen .buzzer', 20000); verif(!(await A.$('.buzzer')), 'Alice qualifiée ne buzze plus'); await attends(A, 'Ta place est assurée');
+    await attends(hote, '1 / 3 places prises'); await shot(hote, '21-cap-question'); await shot(A, '21-cap-attend');
+    throw new Error('FIN-CAP');
+  }
   await trouve(A); await clic(hote, 'Suivant'); await trouve(B);
   // Chloé et David à zéro : barrage pour la dernière place
   for (let i = 0; i < 80 && !/Barrage !/.test(await texte(hote)); i++) { await clic(hote, 'Révéler|Suivant'); await sleep(150); }
@@ -78,6 +90,7 @@ try {
   await clic(hote, 'Rejouer'); await attends(hote, 'Lancer le tournoi'); await clic(hote, 'Lancer le tournoi'); await attends(hote, '4 en course'); await attends(C, '4 en course');
   console.log('Tournoi QuizzBuzz : OK');
 } catch (e) {
+  if (e.message === 'FIN-CAP') { console.log('Cap de points : OK'); await b.close(); if (errors.length) { console.log(errors.join('\n')); process.exit(1); } console.log('aucune erreur'); process.exit(0); }
   errors.push(`${etape} : ${e.message} ${(e.stack ?? '').match(/e2e-tournoi\.mjs:\d+/)?.[0] ?? ''}`);
   for (const [i, p] of (await b.pages()).entries()) { console.log('   écran :', (await texte(p).catch(() => '?')).replace(/\s+/g, ' ').slice(0, 260)); await p.screenshot({ path: `.tmp/shots/tournoi-err${i}.png` }).catch(() => {}); }
 }

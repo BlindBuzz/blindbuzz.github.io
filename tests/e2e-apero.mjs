@@ -13,7 +13,7 @@ fs.mkdirSync('.tmp/shots', { recursive: true });
 const errors = [];
 // ce qu'on doit voir au moins une fois sur téléphone : la fin de chaque jeu
 const FINS = { tournee: 'Fin de la tournée', debout: 'est encore debout', bombe: 'Qui tenait la bombe', trois: '(prend|boi|distribue)', encheres: '(Perdu|Pari tenu)', motinterdit: '(gagne\\.|Égalité !)', chrono: "d'écart", intrus: '(démasqué|a gagné)',
-  curseur: '(mille|À un près|Pas tout|Très loin)', jumeaux: '(Télépathie|boivent)', derby: 'gagne la course', cercle: 'La partie est finie', tribunal: '(Coupable !|Relaxe)', plusmoins: 'Raté', preferes: '(minorité boit|Unanimité|Égalité)' };
+  curseur: '(mille|À 1.près|Pas tout|Très loin)', jumeaux: '(Télépathie|boivent)', derby: 'gagne la course', cercle: 'La partie est finie', tribunal: '(Coupable.!|Innocent.!)', plusmoins: 'Raté', preferes: '(moins nombreux|est d.accord|Égalité)' };
 const noms = ['Camille', 'Alexandre', 'Léa', 'Tom', 'Marie-Charlotte', 'Zoé'];
 // un navigateur par lot de jeux (4 à la fois) : chaque page reste au premier plan, le test dure environ une minute
 async function lot([ecran, w, h, coups], jeux, accueil) {

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { BUT_SUITE, EPREUVES, minutage, planEpreuves, pointsSuite, TOUTES } from '../game/epreuves';
+import { CAP_TOURNOI, CAPS, BUT_SUITE, EPREUVES, minutage, planEpreuves, pointsSuite, TOUTES } from '../game/epreuves';
 import type { PubPlayer, PubSerie, PubState } from '../net/protocol';
 import type { Epreuve, GameSettings } from '../types';
 import { Ring, useNow } from './common';
@@ -23,6 +23,17 @@ export function ChoixEpreuves({ reglages, sansFin, onChange }: { reglages: GameS
         <button type="button" aria-pressed={tournoi} disabled={sansFin} className={`seg-btn ${tournoi ? 'on' : ''}`} onClick={() => onChange({ tournoi: true })}>🏆 Tournoi</button>
       </div>
       <p className="muted small qz-aide">{tournoi ? "Les trois épreuves d'affilée. À la fin de chacune, les derniers sortent et les compteurs repartent à zéro. Les deux meilleurs s'affrontent dans le face à face final. Dès 2 joueurs, idéal à partir de 4." : 'Tout le monde joue du début à la fin. Choisis les épreuves :'}</p>
+      {tournoi && (
+        <div className="qz-cap">
+          <b>🎯 Qualifié d'office au buzz à partir de</b>
+          <div className="seg" role="group" aria-label="Points pour être qualifié d'office">
+            {[...new Set([...CAPS, reglages.capTournoi ?? CAP_TOURNOI])].sort((a, b) => a - b).map((c) => {
+              const on = c === (reglages.capTournoi ?? CAP_TOURNOI);
+              return <button key={c} type="button" aria-pressed={on} className={`seg-btn ${on ? 'on' : ''}`} onClick={() => onChange({ capTournoi: c })}>{c ? `${c} pts` : 'Sans cap'}</button>;
+            })}
+          </div>
+        </div>
+      )}
       <div className="qz-epreuves">
         {TOUTES.map((e) => {
           const on = plan.includes(e);
@@ -163,8 +174,10 @@ export function PointsDuel({ pub }: { pub: PubState }) {
 
 /** Sortie du tournoi, ou arrivée trop tard : cette personne regarde */
 export const horsCourse = (pub: PubState, pid: string) => !!pub.tournoi && pub.phase !== 'lobby' && !pub.tournoi.enCourse.includes(pid);
+/** A atteint le cap de points : place assurée, ne buzze plus jusqu'à la fin de l'épreuve */
+export const qualifie = (pub: PubState, pid: string) => !!pub.tournoi?.qualifies?.includes(pid);
 /** Dans la zone rouge : ne passerait pas si l'épreuve s'arrêtait maintenant */
-export const enDanger = (pub: PubState, p: PubPlayer) => !!pub.tournoi && pub.tournoi.places < pub.tournoi.enCourse.length && pub.tournoi.enCourse.includes(p.pid) && p.rank > pub.tournoi.places;
+export const enDanger = (pub: PubState, p: PubPlayer) => !!pub.tournoi && pub.tournoi.places < pub.tournoi.enCourse.length && pub.tournoi.enCourse.includes(p.pid) && p.rank > pub.tournoi.places && !qualifie(pub, p.pid);
 
 const continuent = (n: number) => (n > 1 ? `les ${n} meilleurs scores continuent` : 'le meilleur score gagne le tournoi');
 
@@ -172,7 +185,7 @@ const continuent = (n: number) => (n > 1 ? `les ${n} meilleurs scores continuent
 function EnjeuTournoi({ pub, me }: { pub: PubState; me?: string }) {
   const t = pub.tournoi!, n = t.enCourse.length, finale = pub.epreuve!.k === pub.epreuve!.n - 1;
   if (me && horsCourse(pub, me)) return <p className="qz-role">{pub.epreuve!.id === 'suite' ? '⚖️ Tu ne joues plus, mais tu peux être arbitre : garde ton téléphone\u00a0!' : '👀 Tu ne joues plus. Regarde le grand écran.'}</p>;
-  return <p className="qz-role slide-up">🏆 {finale ? 'La finale : le meilleur score gagne le tournoi\u00a0!' : t.places < n ? `${n} en course : ${continuent(t.places)}.` : `À ${n}, personne ne sort ici : les points comptent pour la suite.`}</p>;
+  return <p className="qz-role slide-up">🏆 {finale ? 'La finale : le meilleur score gagne le tournoi\u00a0!' : t.places < n ? `${n} en course : ${continuent(t.places)}.` : `À ${n}, personne ne sort ici : les points comptent pour la suite.`}{t.cap && <><br />🎯 À {t.cap} points, tu es qualifié d'office et tu ne buzzes plus.</>}</p>;
 }
 
 const Liste = ({ pub, pids }: { pub: PubState; pids: string[] }) => <>{pids.map((pid, i) => <span key={pid}>{i > 0 && (i === pids.length - 1 ? ' et ' : ', ')}<Nom p={joueur(pub, pid)} /></span>)}</>;

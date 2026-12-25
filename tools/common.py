@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / '.tmp' / 'work'
 VIDEOS = Path(r'E:\Banque Blindtest')
+COPIES = ROOT / '.tmp' / 'videos'  # copie renommée d'une vidéo qui porte le même nom qu'une ancienne (l'original à la racine est alors ignoré)
 BIN = Path(os.environ['LOCALAPPDATA']) / 'Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin'
 FFMPEG = str(BIN / 'ffmpeg.exe')
 FFPROBE = str(BIN / 'ffprobe.exe')
@@ -29,7 +30,11 @@ def videos(new_only: bool = False):
     """[(slug, chemin)] des vidéos du dossier, sous-dossiers compris (« vague 1 » = vidéos déjà traitées).
     new_only : seulement celles à la racine (la nouvelle vague)."""
     out = []
-    for p in sorted(VIDEOS.iterdir() if new_only else VIDEOS.rglob('*')):
+    copies = sorted(COPIES.glob('*')) if COPIES.exists() else []
+    tailles = {c.stat().st_size for c in copies}
+    for p in copies + sorted(VIDEOS.iterdir() if new_only else VIDEOS.rglob('*')):
+        if p.is_file() and p not in copies and p.stat().st_size in tailles:
+            continue
         if p.is_file() and p.suffix.lower() in ('.mp4', '.mkv', '.webm', '.mov'):
             out.append((slugify(p.stem), p))
     return out

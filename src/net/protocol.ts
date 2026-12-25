@@ -120,6 +120,9 @@ export interface PubLecture { indices: string[]; ecoule: number; points: number 
 export interface PubTournoi {
   enCourse: string[];
   places: number;
+  /** épreuve du buzz : points à atteindre pour être qualifié d'office (absent = pas de cap), et qui y est déjà */
+  cap?: number;
+  qualifies?: string[];
   /** sortis du tournoi, et à quelle épreuve (0 = la première) */
   elimines: { pid: string; k: number }[];
   /** écran « verdict » : qui vient de sortir */

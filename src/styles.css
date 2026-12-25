@@ -985,3 +985,8 @@ label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .in-regles { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 1.25em; max-width: 860px; text-wrap: balance; } .in-joueurs { justify-content: center; font-size: 1.15em; }
 .lobby.sans-qr { grid-template-columns: 1fr; }
 .integre-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 999; max-width: 90vw; padding: 14px 22px; border-radius: 16px; background: #2b1650; color: #fff; border: 2px solid var(--gold); font-weight: 700; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+
+/* tournoi : cap de points au buzz */
+.qz-cap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .qz-cap .seg { flex-wrap: wrap; }
+.qz-qualif { display: block; margin-top: 6px; color: var(--gold); }
+.score-row.qualifie .score-rank, .score-row.qualifie .score-pts { color: var(--gold); }

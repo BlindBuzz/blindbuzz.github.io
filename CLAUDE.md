@@ -116,6 +116,10 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
   -> `node .tmp/work/apero/vedettes.mjs` -> `py -3 tools/apero.py` (vérifie, met la clé `apero` dans bank.json) -> `py -3 tools/upload_bank.py`.
   Derrière le même code (`BankGate`). build_bank appelle `apero.run()`.
 - Textes originaux : s'inspirer des mécaniques d'autres applis (Picolo, La Taverne, Colpi), ne jamais recopier leurs questions.
+- **Façon d'écrire les cartes** (relecture complète du 25/12/2026, demande de Gabin : « se mettre à la place de jeunes de 20-30 ans qui jouent ») : français parlé, compris en une lecture à voix haute.
+  D'abord ce qu'il faut faire, ensuite qui boit : « Le premier qui bloque [boit 2] », « Si tu refuses, tu [bois 3] », « Votez : qui… ? Cette personne [boit 2] ». Jamais « La panne boit », « Refus : », « la minorité », « la personne désignée »,
+  ni de mot que personne ne dit. `{A}` et `{B}` sans adjectif accordé. « Jusqu'à ton prochain tour » n'existe pas dans La Tournée (dire « pendant les 5 prochaines cartes »). Tribunal : commence par « avoir ».
+  La Tournée, le Dernier Debout, le Cercle et la Roue sont dans `grands.mjs` (importé par `vedettes.mjs`). Textes d'avant : `*-avant-2512.*`.
 - Test : `node tests/e2e-apero.mjs [--only=<jeu>]` depuis PowerShell (robot, temps accéléré ×12, environ 1 min, vérifie que chaque fin est atteinte).
 - Avec téléphones (champ `tel` de `jeux.ts`) : `src/apero/tel.tsx` (`useTel`, `useQuestion`, `useVote`) + `games/Votes.tsx`. Chaque jeu garde sa version sans
   téléphone, et chaque écran d'attente garde une sortie (« Passer », « Voter à main levée ») si personne ne répond.
@@ -133,6 +137,9 @@ Une question = un `Track` sans audio (`category: 'quizz'`, `title` = réponse, `
   `placesTournoi` = combien continuent (4 -> 3 -> 2 -> 1, 8 -> 5 -> 2 -> 1, 6 au plus au « 4 à la suite » ; à 3, personne ne sort après le buzz). Compteurs à zéro après une élimination, gardés si personne ne sort.
   Égalité à la limite = barrage au buzz (`qz.barrage`, 5 questions au plus puis `departager`), en finale avec une question longue. Les personnes sorties arbitrent le « 4 à la suite ». Téléphone muet depuis 45 s en fin d'épreuve = partie.
   Classement = épreuve atteinte, puis points (`etage`), aussi pour la soirée et le gage. Phase `verdict`, état public `PubState.tournoi`. Robot : `node tests/e2e-tournoi.mjs`.
+  **Cap de points** (`capTournoi`, demande de Gabin, 25/12/2026 : « un cap de points où la personne est qualifiée ou ne peut plus répondre », 9 par défaut, 0 = sans cap) : seulement à l'épreuve du buzz
+  (au « 4 à la suite », tout le monde a un seul tour ; en finale, le meilleur gagne). Cap atteint = place assurée et plus de buzz (`qualifies()`, `quiJoue()`), l'épreuve s'arrête dès que toutes les places sont prises (`placesPrises`),
+  sinon les places restantes vont aux meilleurs scores. État public : `PubState.tournoi.cap / qualifies`. Robot : `node tests/e2e-tournoi.mjs --cap`.
 - **Questions PRIVÉES** comme les musiques (jamais dans le dépôt) : clés `quizz`, `quizzLongues`, `quizzSuite` de bank.json. Sources `.tmp/work/quizz/` : `themes/` (60 thèmes, au moins 100 questions chacun),
   `plus/` (questions expert + longues), `suite/A..J.json` (212 mini-thèmes, titres dans `TITRES.md`). Consignes de rédaction : `tools/QUIZZ-CONSIGNES.md`.
   `py -3 tools/quizz.py` contrôle tout, retire les doublons et assemble -> `py -3 tools/upload_bank.py`. Appelé aussi par build_bank.
@@ -231,6 +238,8 @@ Construite à partir des vidéos YouTube de blind test de Gabin (`E:\Banque Blin
    - Blancs/compte à rebours au milieu d'un extrait (vidéo des génériques de dessins animés) retirés au découpage.
    - Le lecteur joue l'extrait en boucle (mode écrit : 20 s d'écoute > durée de certains extraits).
    - Vidéo en double ignorée : « TOUT GENRE (cinéma…hits gaming) » = « TOUT GENRE 2 » (pas de `extraits.json`).
+   - Deux vidéos différentes avec le même nom de fichier : copier la nouvelle sous un autre nom dans `.tmp/videos/` (`COPIES` de common.py, lue avant le dossier de Gabin). Fait pour « TOUT GENRE n2 » (25/12/2026, 50 nouveautés).
+   - Un son déjà dans la banque garde toujours la priorité sur celui d'une nouvelle vidéo (`DEJA` dans build_bank).
    - Une nouvelle œuvre de même titre qu'une ancienne prend « -2 » (`reserved` : Pocahontas de PLK ≠ Disney) : écrire ses tags sous cet identifiant.
    - Pochettes de chansons introuvables sur iTunes : pochette de l'album sur Deezer (`.tmp/work/pochettes2026.py`) -> `covers-web/<id>.jpg`.
 **Banque en ligne PRIVÉE (choix de Gabin, 11/12/2026, pour jouer depuis n'importe quel ordinateur)** : bucket Supabase `buzzik`

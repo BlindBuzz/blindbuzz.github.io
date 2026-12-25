@@ -12,7 +12,7 @@ import { addGame } from '../soiree';
 import { setTempShared } from '../storage';
 import { DEFAULT_SETTINGS, isQuizz, isTime, type BlindTest, type Category, type Epreuve, type Filters, type GameSettings, type Track } from '../types';
 import { ageFactor, artistParts, balanceTeams, bonusPoints, drawIds, encoreState, gameMix, leastFilledTeam, parseYear, pickSpecial, replayIds, scaled, specialMult, teamTotals, toggleVote, trackHint, yearPoints, TEAMS, FLASH_MS, type GameMix } from './rules';
-import { APRES_LECTURE, BUT_SUITE, choisirArbitre, choisirQuestion, classerTournoi, departager, duellistes, dureeLecture, indiceA, MAX_BARRAGE, niveauSuite, placesTournoi, planEpreuves, pointsDuel, pointsSuite, prochainJoueur, TOUTES } from './epreuves';
+import { APRES_LECTURE, BUT_SUITE, CAP_TOURNOI, choisirArbitre, choisirQuestion, classerTournoi, departager, duellistes, dureeLecture, indiceA, MAX_BARRAGE, niveauSuite, placesTournoi, planEpreuves, pointsDuel, pointsSuite, prochainJoueur, TOUTES } from './epreuves';
 import { computeTrophies, type Trophy } from './trophies';
 
 /**
@@ -481,6 +481,7 @@ export class HostGame {
 
   private afterReveal() {
     if (this.s.qz?.barrage) return this.apresBarrage();
+    if (this.placesPrises()) return this.finEpreuveCourante();
     if (this.s.qz && this.s.idx + 1 >= this.finEpreuve() && !this.test.infinite) return this.finEpreuveCourante();
     const last = this.s.idx + 1 >= this.s.trackIds.length;
     if (last && this.test.infinite) this.refill();
@@ -578,27 +579,50 @@ export class HostGame {
   private quiJoue(): string[] | undefined {
     const qz = this.s.qz;
     if (qz?.barrage) return qz.barrage.pids;
+    const q = this.qualifies();
+    if (q.length) return this.enCourse().map((p) => p.pid).filter((pid) => !q.includes(pid));
     return qz?.tournoi ? qz.tournoi.enCourse : this.enDuel ? qz!.duel : undefined;
+  }
+
+  /** cap de points de l'épreuve du buzz (0 = pas de cap, ou une autre épreuve) */
+  private cap(): number {
+    const qz = this.s.qz;
+    return qz?.tournoi && this.epreuve === 'buzz' && !qz.barrage ? this.cfg.capTournoi ?? CAP_TOURNOI : 0;
+  }
+  /** ont atteint le cap : place assurée, et plus le droit de buzzer jusqu'à la fin de l'épreuve */
+  private qualifies(): string[] {
+    const cap = this.cap();
+    return cap > 0 ? this.enCourse().filter((p) => p.score >= cap).map((p) => p.pid) : [];
+  }
+  /** en jeu : téléphone pas muet depuis trop longtemps, ou place déjà gagnée (on peut poser son téléphone une fois qualifié) */
+  private restants(): PlayerS[] {
+    const now = Date.now(), tous = this.enCourse(), q = this.qualifies();
+    const la = tous.filter((p) => q.includes(p.pid) || now - p.lastSeen < PARTI_MS);
+    return la.length ? la : tous;
+  }
+  /** toutes les places sont prises avant la dernière question : l'épreuve s'arrête */
+  private placesPrises(): boolean {
+    const n = this.qualifies().length;
+    return n > 0 && n >= placesTournoi(this.s.qz!.k, this.restants().length);
   }
 
   private pubTournoi(): PubTournoi | undefined {
     const s = this.s, t = s.qz?.tournoi, b = s.qz?.barrage;
-    if (s.phase === 'lobby') return this.tournoi ? { enCourse: s.players.map((p) => p.pid), places: placesTournoi(0, s.players.length), elimines: [] } : undefined;
+    if (s.phase === 'lobby') return this.tournoi ? { enCourse: s.players.map((p) => p.pid), places: placesTournoi(0, s.players.length), cap: (this.cfg.capTournoi ?? CAP_TOURNOI) || undefined, elimines: [] } : undefined;
     if (!t) return undefined;
     const enCourse = this.enCourse().map((p) => p.pid);
     return {
-      enCourse, places: placesTournoi(s.qz!.k, enCourse.length), elimines: t.elimines, sortis: s.phase === 'verdict' ? t.sortis : undefined,
+      enCourse, places: placesTournoi(s.qz!.k, enCourse.length), cap: this.cap() || undefined, qualifies: this.cap() ? this.qualifies() : undefined, elimines: t.elimines, sortis: s.phase === 'verdict' ? t.sortis : undefined,
       barrage: b && { pids: b.pids, places: b.places, surs: b.surs, n: b.n },
     };
   }
 
   /** Fin d'une épreuve : qui continue ? Une égalité à la limite se joue au buzz (barrage). */
   private classer() {
-    const qz = this.s.qz!, now = Date.now(), tous = this.enCourse();
+    const qz = this.s.qz!, l = this.restants();
     this.s.special = undefined;
-    const la = tous.filter((p) => now - p.lastSeen < PARTI_MS);
-    const l = la.length ? la : tous;
-    const r = classerTournoi(l, placesTournoi(qz.k, l.length));
+    // des départs peuvent réduire le nombre de places : une place gagnée au cap reste gagnée
+    const r = classerTournoi(l, Math.max(placesTournoi(qz.k, l.length), this.qualifies().length));
     if (!r.barrage.length) return this.conclure(r.surs);
     qz.barrage = { pids: r.barrage, places: r.places, surs: r.surs, n: 0 };
     this.onSfx('join');

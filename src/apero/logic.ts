@@ -21,7 +21,7 @@ export function preparerTournee(cartes: CarteTournee[], joueurs: Joueur[], moods
     const finie = enCours.findIndex((e) => e.fin <= out.length);
     if (finie >= 0) {
       const [e] = enCours.splice(finie, 1);
-      out.push({ k: 'fin', t: e.carte.fin ?? 'La règle est levée. On respire.', noms: e.noms, m: e.carte.m, regle: e.regle });
+      out.push({ k: 'fin', t: e.carte.fin ?? 'La règle est finie.', noms: e.noms, m: e.carte.m, regle: e.regle });
       continue;
     }
     const regleOk = enCours.length < 2 && out.length >= 3 && out.length < total - 6;
@@ -137,10 +137,10 @@ export function cartesDesListes(l: Listes): CarteTournee[] {
   const m: Mood[] = ['apero', 'corse', 'coquin'];
   return [
     ...m.flatMap((x) => parMood(l.JAMAIS, [x]).map((t): CarteTournee => ({ k: 'jamais', m: x, t: `${t} Ceux qui l'ont déjà fait [boivent 1].` }))),
-    ...m.flatMap((x) => parMood(l.QUI_DE_NOUS, [x]).map((t): CarteTournee => ({ k: 'qui', m: x, t: `${t} À trois, tout le monde pointe quelqu'un : la personne la plus désignée [boit 2].` }))),
-    ...m.flatMap((x) => parMood(l.PREFERES, [x]).map(([a, b]): CarteTournee => ({ k: 'choix', m: x, t: `${a}, ou ${b} ? Vote à main levée : la minorité [boit 2].` }))),
+    ...m.flatMap((x) => parMood(l.QUI_DE_NOUS, [x]).map((t): CarteTournee => ({ k: 'qui', m: x, t: `${t} À 3, tout le monde pointe quelqu'un. La personne la plus pointée [boit 2].` }))),
+    ...m.flatMap((x) => parMood(l.PREFERES, [x]).map(([a, b]): CarteTournee => ({ k: 'choix', m: x, t: `Tu préfères ${a} ou ${b} ? Votez à main levée : le camp le moins nombreux [boit 2].` }))),
     ...m.flatMap((x) => parMood(l.VERITES, [x]).map((t): CarteTournee => ({ k: 'verite', m: x, t: `{A}, réponds ou [bois 2] : ${t}` }))),
-    ...l.TROIS.map((t): CarteTournee => ({ k: 'trois', m: 'apero', t: `{A}, tu as 5 secondes pour citer ${t}. Raté ? [Bois 2]. Réussi ? [Distribue 2].` })),
+    ...l.TROIS.map((t): CarteTournee => ({ k: 'trois', m: 'apero', t: `{A}, cite ${t} en 5 secondes. Si tu y arrives, tu [distribues 2]. Sinon, tu [bois 2].` })),
   ];
 }
 
@@ -148,8 +148,8 @@ export function cartesDesListes(l: Listes): CarteTournee[] {
 export function bilanJamais(oui: number, total: number): string {
   if (oui === 0) return 'Personne ? Vous êtes très sages, ou vous mentez tous : tout le monde [boit 1].';
   if (oui === total) return "Tout le monde l'a fait ! Tout le monde [boit 2].";
-  if (oui === 1) return "Une seule personne l'a fait… Elle se dénonce et [distribue 3], ou elle se tait et tout le monde [boit 1].";
-  return `${oui} personnes l'ont fait, mais qui ? Elles se dénoncent et [boivent 1], ou tout le monde [boit 2].`;
+  if (oui === 1) return "Une seule personne l'a fait… Si elle se dénonce, elle [distribue 3]. Sinon, tout le monde [boit 1].";
+  return `${oui} personnes l'ont fait, mais qui ? Si elles se dénoncent, elles [boivent 1]. Sinon, tout le monde [boit 2].`;
 }
 
 /** Joueurs d'ApéroBuzz : les téléphones de la salle d'abord, puis les prénoms saisis à la main qui n'y sont pas déjà */
