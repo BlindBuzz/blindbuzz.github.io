@@ -98,6 +98,7 @@ Second jeu : l'œuvre est affichée dès le début, on cherche l'ANNÉE (`Track.
 - **Musiques de 2026** (25/12/2026, demande de Gabin : « que des musiques de 2026 », au moins 20) : famille à part `YEAR_FAMILY` (`ANNEE` à changer l'année suivante), cartes dès 20 musiques (`Theme.min`), absente de TimeBuzz.
   Seulement les vraies sorties de l'année (dates vérifiées sur Deezer / iTunes) : une vidéo « Hits 2026 » contient aussi des titres de 2025, gardés dans la banque avec leur vraie année.
   Gros bouton « Blind test 2026 » tout en haut de l'accueil BlindBuzz et de l'écran de choix d'Ouizz (`components/AnneeCarte.tsx`, là-bas un clic = directement dans la diapo).
+  Aussi en première carte de l'onglet « Chansons » (Gabin le cherchait là).
 - Filtre `Filters.tags` = sous-genre EXACT (pas un mot du titre) ; `genre()` reprend les regroupements de `genres.ts`.
 - Affichage `components/ThemeBrowser.tsx` (accueil + « Changer de thème ») : une rangée qui défile par famille, puces de familles, « Tout voir », recherche.
 - Pas de drapeaux emoji (Windows les affiche en lettres « FR »).
@@ -236,6 +237,10 @@ par git ; le déploiement échoue si `dist/bank` existe). Serveur de dev = banqu
 Codes : `.tmp/code-buzzik.txt`, `.tmp/buzzik.env` (jamais publiés). Changer de code = `supabase secrets set` puis prévenir les amis.
 Quota partagé avec Road2Fit (1 Go, 5 Go de sortie/mois) : une partie ≈ 7 Mo ; surveiller si l'usage paraît anormal.
 `npm run demo` recrée la petite banque de démonstration (mélodies du domaine public) si la vraie n'existe pas.
+
+- **Mise à jour toute seule** (`src/maj.ts`, 25/12/2026) : à l'ouverture (et au retour sur l'accueil), la page compare sa version à celle en ligne et se recharge une fois ; jamais pendant une partie ni sur un téléphone.
+  La liste des musiques gardée par l'onglet (`buzzik.links`) est redemandée après une mise à jour du site ou au bout de 3 h : avant, des musiques ajoutées restaient invisibles jusqu'à 23 h.
+  Donc après un simple envoi de banque sans publication du site, compter jusqu'à 3 h pour un onglet resté ouvert.
 
 ## Vérifier
 `npm test`, `npx tsc --noEmit`. Serveur : entrée `buzzik` de `Claude dump/.claude/launch.json` (port 5230).

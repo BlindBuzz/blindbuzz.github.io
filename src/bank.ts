@@ -1,3 +1,4 @@
+import { VERSION } from './maj';
 import { useEffect, useState } from 'react';
 import { getConfig } from './config';
 import type { Bank, Category, Difficulty, Track } from './types';
@@ -90,6 +91,8 @@ async function fromLocal(): Promise<Bank | null> {
 }
 
 type CloudData = { bank: Bank; urls: Record<string, string>; expires: number };
+/** Au-delà (ou après une mise à jour du site), la liste des musiques est redemandée : des nouvelles ont pu être ajoutées */
+const MEMOIRE_MS = 3 * 3600_000;
 const SESSION = 'buzzik.links';
 let refresh = 0;
 let expires = 0;
@@ -112,8 +115,8 @@ async function fromCloud(fromMemory: boolean): Promise<BankState> {
   if (fromMemory) {
     try {
       const [debut, ...reste] = (sessionStorage.getItem(SESSION) ?? 'null').split('\n');
-      const keep = JSON.parse(reste.length ? reste.join('\n').split('\t').join(debut) : debut) as (CloudData & { code: string }) | null;
-      if (keep && keep.code === code && keep.expires - Date.now() > 3600_000) return useLinks(keep);
+      const keep = JSON.parse(reste.length ? reste.join('\n').split('\t').join(debut) : debut) as (CloudData & { code: string; site?: string; recu?: number }) | null;
+      if (keep && keep.code === code && keep.site === VERSION && Date.now() - (keep.recu ?? 0) < MEMOIRE_MS && keep.expires - Date.now() > 3600_000) return useLinks(keep);
     } catch { /* ignore */ }
   }
   const { url, key } = getConfig();
@@ -132,7 +135,7 @@ async function fromCloud(fromMemory: boolean): Promise<BankState> {
     const d = (await r.json()) as CloudData;
     // la place est comptée (environ 5 millions de caractères) : le début commun des liens n'est écrit qu'une fois
     const debut = /^https:\/\/[^"\\\s]+\/sign\/buzzik\//.exec(Object.values(d.urls)[0] ?? '')?.[0];
-    const texte = JSON.stringify({ ...d, code });
+    const texte = JSON.stringify({ ...d, code, site: VERSION, recu: Date.now() });
     try { sessionStorage.setItem(SESSION, debut ? `${debut}\n${texte.split(debut).join('\t')}` : texte); } catch { /* trop gros : tant pis */ }
     return useLinks(d);
   } catch {

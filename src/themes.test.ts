@@ -92,5 +92,9 @@ describe('thèmes par sous-genre (tags)', () => {
     for (const year of [2025, 2027, undefined]) expect(matches({ ...mk('v', 'chanson', []), year }, f.filters)).toBe(false);
     expect(familiesFor(false).some((x) => x.id === 'annee')).toBe(true);
     expect(familiesFor(true).some((x) => x.id === 'annee')).toBe(false);
+    // et en tête de l'onglet « Chansons »
+    const chansons = (time: boolean) => familiesFor(time).find((x) => x.id === 'chansons')!.themes[0].id;
+    expect(chansons(false)).toBe('chansons-annee');
+    expect(chansons(true)).toBe('chansons');
   });
 });

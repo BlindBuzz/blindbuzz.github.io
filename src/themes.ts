@@ -63,10 +63,12 @@ function family(id: string, name: string, emoji: string, palette: [string, strin
 /** Une année à part (demande de Gabin, 25/12/2026), dès 20 musiques. Pour l'année suivante : changer `ANNEE`. */
 export const ANNEE = 2026;
 export const YEAR_FAMILY: ThemeFamily = family('annee', `Musiques de ${ANNEE}`, '🆕', [['#f06595', '#5f3dc4'], ['#22b8cf', '#1864ab']], [
-  ['annee-chansons', `Chansons de ${ANNEE}`, '🎤', F({ categories: ['chanson'], yearFrom: ANNEE, yearTo: ANNEE })],
+  ['annee-chansons', `Blind test ${ANNEE}`, '🎤', F({ categories: ['chanson'], yearFrom: ANNEE, yearTo: ANNEE })],
   ['annee-tout', `Tout ${ANNEE}`, '🆕', F({ categories: ALL, yearFrom: ANNEE, yearTo: ANNEE })],
 ]);
 YEAR_FAMILY.themes.forEach((t) => { t.min = 20; });
+/** Le même en tête de la famille « Chansons » : Gabin le cherche là (25/12/2026) */
+const DANS_CHANSONS: Theme = { ...YEAR_FAMILY.themes[0], id: 'chansons-annee', emoji: '🆕', colors: ['#22b8cf', '#5f3dc4'] };
 
 export const FAMILIES: ThemeFamily[] = [
   YEAR_FAMILY,
@@ -191,12 +193,15 @@ export const FAMILIES: ThemeFamily[] = [
   ]),
 ];
 
+FAMILIES.find((f) => f.id === 'chansons')!.themes.unshift(DANS_CHANSONS);
+
 /** Tous les thèmes de BlindBuzz, à plat */
 export const THEMES: Theme[] = FAMILIES.flatMap((f) => f.themes);
 
 /** Familles affichées : en TimeBuzz, les objets & monuments d'abord, et pas d'année à part (la réponse serait toujours la même) */
 export function familiesFor(time: boolean): ThemeFamily[] {
-  return time ? [TIME_FAMILY, ...FAMILIES.filter((f) => f !== YEAR_FAMILY)] : FAMILIES;
+  if (!time) return FAMILIES;
+  return [TIME_FAMILY, ...FAMILIES.filter((f) => f !== YEAR_FAMILY).map((f) => (f.themes.includes(DANS_CHANSONS) ? { ...f, themes: f.themes.filter((t) => t !== DANS_CHANSONS) } : f))];
 }
 
 /** Nombre minimum de musiques pour qu'un thème soit proposé (demande de Gabin : plus de 50 musiques différentes) */
